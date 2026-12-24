@@ -1109,7 +1109,7 @@ it('names every distinct unreadable version once, in picker order, while keeping
     failures.push(reason); if (versions) skipped.push(versions);
   });
   await vi.runAllTimersAsync();
-  expect(await result).toEqual([{ id: 'gpt-5-6-thinking', label: 'GPT-5.6 Sol', efforts: ['medium', 'high'], aliases: ['gpt-5-6-thinking'] }]);
+  expect(await result).toEqual([{ id: 'gpt-5-6-thinking', label: 'GPT-5.6 Sol', efforts: ['medium', 'high'], aliases: ['gpt-5-6-thinking'], legacyPickerRows: nativeLanes('latest','Aktuell','gpt-5-6-thinking','medium','high') }]);
   expect(failures).toEqual(['versions_skipped']);
   expect(skipped).toEqual([['Neues Modell', '6.1 Sol']]);
 });
