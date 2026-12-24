@@ -8781,6 +8781,7 @@
   async function saveObjective(text, mode) {
     if (objectiveBusy) return;
     const saveEpoch = epoch;
+    const saveRevision = turnProgressRevision;
     const which = mode === 'loop' ? 'loop' : 'goal';
     const goal = String(text || '').trim();
     const owner = {};
@@ -8847,25 +8848,23 @@
       goalConfig = { ...(goalConfig || {}), ...(switched || {}), objective: stored, objectiveSavePending: false };
       menuEditing = false;
       menuDraft = '';
-      if (!stored) return;
-      // A chat that is idle right now would otherwise sit on its new goal until ChatGPT
-      // happened to finish a turn of its own — which, in a chat nobody is typing into, is
-      // never. The turn key is the save, so a second save writes a second message and a
-      // retried one does not.
-      if (!generating && !CLF_DOM.generating() && !goalBusy && !nativeBusy && !(job && job.busy)) {
-        goalTurnId = `objective-${Date.now().toString(36)}`;
-        goalRetries = 0;
-        setGoalPhase('');
-        const forId = conversationId;
-        const forEpoch = epoch;
-        const forTurn = goalTurnId;
-        goalBusy = true;
-        try {
-          await requestGoalDraft(forTurn, () => alive && conversationId === forId && epoch === forEpoch && goalTurnId === forTurn);
-        } finally {
-          goalBusy = false;
-          goalIdled();
+      if (!stored || !switched?.enabled || switched.mode !== which || goalBusy) return;
+      // /goal/draft needs a recorded terminal turn. A save is not a turn:
+      // asking about an invented objective-* id would retry chat_still_working forever.
+      const idle = () => current() && !objectiveStopTask && turnProgressRevision === saveRevision &&
+        !generating && !CLF_DOM.generating() && !nativeBusy && !desktopInputBusy && !job?.busy &&
+        !stopRequestedAt && !goalOwedTurn && !desktopDecisionChat();
+      if (!idle()) return;
+      goalBusy = true;
+      try {
+        await startSavedObjective(where.id, stored, which, current, idle);
+      } finally {
+        goalBusy = false;
+        if (current()) {
+          if (!goalError) setGoalPhase('');
+          expediteActivityPull();
         }
+        goalIdled();
       }
     } finally {
       if (objectiveSaveOwner === owner) {
@@ -8910,6 +8909,56 @@
     // A retryable Goal opening is still cancellable by navigation/settings while it waits. Bound
     // one provider-directed pause to an hour so malformed metadata cannot strand the document.
     return Math.max(GOAL_RETRY_MS, Math.min(GOAL_OPEN_RETRY_CAP_MS, Math.floor(retryAfterMs)));
+  }
+
+  // Only an explicit save can open an idle, already-named chat. A real pending
+  // turn or draft belongs to the normal activity pickup, even after a reload.
+  async function startSavedObjective(id, objective, mode, onPage, idle) {
+    const authorized = async () => {
+      const result = await ask({ type: 'activity', conversationId: id, since }, idle);
+      if (!idle()) return false;
+      const data = result?.ok && result.data;
+      const goal = data?.goal;
+      if (!goal) {
+        setGoalPhase('requesting', replyError(result) || t('content_app_did_not_answer_lower', 'the app did not answer'));
+        return false;
+      }
+      return goal.enabled && goal.own && goal.hasKey && goal.mode === mode && goal.objective === objective &&
+        !goal.objectiveSavePending && !goal.blocked && !goal.pending && !goal.draft && !goal.wait &&
+        !goal.slotWait && !goal.queuePending && !data.generating && !data.activeTurnId && !data.stopTurn &&
+        !data.job?.busy && data.pendingTools === 0 && data.bootstrap !== 'worker';
+    };
+    setGoalPhase('');
+    if (!await authorized()) return;
+    const clear = () => !CLF_DOM.composerText().trim() && !CLF_DOM.hasComposerAttachments();
+    const inUse = () => setGoalPhase('sending', t('content_goal_message_box_in_use', 'the message box was in use, so nothing was sent'));
+    if (!clear()) return inUse();
+    setGoalPhase('requesting');
+    const reply = await ask({ type: 'goal_open', text: objective, mode }, idle);
+    if (!idle()) return;
+    if (!reply?.ok || !reply.data?.reply?.trim()) {
+      setGoalPhase('requesting', replyError(reply) || t('content_goal_opening_empty', 'the model wrote nothing to open with'));
+      return;
+    }
+    if (!await authorized()) return;
+    if (!clear() || !CLF_DOM.insertPrompt(reply.data.reply)) return inUse();
+    const lease = CLF_DOM.captureComposerDraft(CLF_DOM.composerText(), onPage);
+    let attempted = false;
+    try {
+      setGoalPhase('sending');
+      const current = () => attempted ? onPage() : idle() && lease.current() && !CLF_DOM.hasComposerAttachments();
+      const sent = await sendSubmittedText(current, true, async ready => {
+        if (!await authorized() || !ready() || !current()) return false;
+        rememberUserSend(true);
+        attempted = true;
+        return true;
+      });
+      if (onPage() && !sent && !goalError && idle())
+        setGoalPhase('sending', t('content_goal_send_failed', 'ChatGPT would not send the message'));
+    } finally {
+      if (!attempted && lease.current()) CLF_DOM.insertPrompt('', true);
+      lease.dispose();
+    }
   }
 
   async function openWithObjective(goal, mode) {
