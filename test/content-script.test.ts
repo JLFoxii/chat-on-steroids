@@ -25793,6 +25793,61 @@ describe('the goal loop', () => {
       expect(set.objective.actions.map((action) => action.label)).toEqual(['edit task']);
     });
 
+    it.each(['idle', 'pending', 'active', 'tools', 'queue', 'other chat', 'draft', 'off before click', 'new task', 'failed opening'])(
+      'opens a saved objective in a named chat without a fictitious turn (%s)', async scenario => {
+        const goal = { enabled: true, own: true, mode: 'goal', hasKey: true, model: MODEL, objective: '', blocked: '',
+          queuePending: scenario === 'queue', pending: scenario === 'pending' ? { turnId: 'real', replyId: 'final', acceptedAt: 1 } : null };
+        const text = 'Use the approved outline to make slides.';
+        live = await harness(`https://chatgpt.com/c/${CHAT}`, {
+          activity: () => ({ ok: true, data: { entries: [], stream: [], nextSince: 0,
+            pendingTools: scenario === 'tools' ? 1 : 0, activeTurnId: scenario === 'active' ? 'live' : null,
+            goal: { ...goal } } }),
+          goal_objective: m => {
+            goal.objective = m.text;
+            return { ok: true, data: { objective: m.text, enabled: true, mode: 'goal' } };
+          },
+          goal_open: () => {
+            if (scenario === 'draft') editor.textContent = 'My unfinished message';
+            if (scenario === 'new task') goal.objective = 'Different goal';
+            if (scenario === 'other chat') live!.window.history.replaceState({}, '', '/c/cccccccc-dddd-eeee-ffff-111111111111');
+            if (scenario === 'off before click') send.disabled = true;
+            return scenario === 'failed opening' ? { ok: false, error: 'unavailable' } : { ok: true, data: { reply: text } };
+          },
+          goal_draft: () => ({ ok: false, data: { error: 'goal_owned_elsewhere' } })
+        }, undefined, false, true);
+        const doc = live.document;
+        const editor = doc.querySelector('#prompt-textarea')!;
+        const send = doc.querySelector('[data-testid="send-button"]') as HTMLButtonElement;
+        const delivered: string[] = [];
+        send.addEventListener('click', () => {
+          delivered.push(editor.textContent!);
+          editor.textContent = '';
+        });
+        await live.hook.pullActivity();
+        live.hook.injectControl();
+        live.hook.toggleMenu();
+        (doc.querySelector('.clf-menu-goal-link') as HTMLButtonElement).click();
+        const input = doc.querySelector('[data-clf-goal-input]') as HTMLTextAreaElement;
+        input.value = 'Prepare my talk';
+        input.dispatchEvent(new live.window.Event('input', { bubbles: true }));
+        const save = doc.querySelector('.clf-menu-goal-save') as HTMLButtonElement;
+        save.click();
+        save.click();
+        await settle(100);
+        if (scenario === 'off before click') {
+          expect(editor.textContent).toBe(text);
+          goal.enabled = false;
+          send.disabled = false;
+          await settle(100);
+        }
+        expect(live.sent.filter(m => m.type === 'goal_draft').every(m => m.turnId === 'real')).toBe(true);
+        expect(live.sent.filter(m => m.type === 'goal_open')).toHaveLength(
+          ['pending', 'active', 'tools', 'queue'].includes(scenario) ? 0 : 1);
+        expect(delivered).toEqual(scenario === 'idle' ? [text] : []);
+        expect(editor.textContent).toBe(scenario === 'draft' ? 'My unfinished message' : '');
+      }
+    );
+
     /**
      * Off is a stop like the other two, and it has to mean off.
      *
@@ -25842,7 +25897,7 @@ describe('the goal loop', () => {
         stopOnRead = scenario === 'stop during refresh';
         finishSave({ ok: true, data: { objective: 'new task', enabled: true, mode: 'goal' } });
         await settle();
-        expect(live.sent.filter(message => message.type === 'goal_draft')).toHaveLength(scenario === 'completed own save' ? 1 : 0);
+        expect(live.sent.filter(message => message.type === 'goal_open')).toHaveLength(scenario === 'completed own save' ? 1 : 0);
         if (scenario === 'stop during refresh') expect(live.sent.filter(message => message.type === 'settings_set')).toHaveLength(2);
         else expect(live.document.querySelector(`.clf-menu-mode-option[data-clf-mode="${pending ? 'off' : 'goal'}"]`)?.getAttribute('aria-checked')).toBe('true');
         return;
@@ -25866,7 +25921,7 @@ describe('the goal loop', () => {
         expect.objectContaining({ conversationId: CHAT, goal: false }),
         ...(scenario === 'other chat' ? [] : [expect.objectContaining({ conversationId: CHAT, goal: false })])
       ]);
-      expect(live.sent.filter(message => message.type === 'goal_draft')).toHaveLength(0);
+      expect(live.sent.filter(message => message.type === 'goal_draft' || message.type === 'goal_open')).toHaveLength(0);
     });
     it.each(['', 'An older goal'])('opens the editor with the unsent message before Goal starts (saved: "%s")', async saved => {
       const goal = { enabled: false, own: true, mode: 'goal', hasKey: true, model: MODEL, objective: saved, blocked: '' };
