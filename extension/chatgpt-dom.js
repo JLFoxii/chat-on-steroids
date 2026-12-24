@@ -4504,8 +4504,12 @@ var CLF_DOM = (() => {
   async function selectAllowedModel(model, effort, stillCurrent = () => true, diagnostic, onCatalog) {
     if (!instantOnly()) return selectModelSettings(model, effort, stillCurrent, diagnostic, onCatalog);
     const collect = onCatalog && (rows => { const instant = instantCatalog(rows); if (instant) onCatalog(instant); });
-    return await selectModelSettings('gpt-6-2', 'none', stillCurrent, diagnostic, collect) ||
-      stillCurrent() && await selectModelSettings('gpt-instant-fallback', 'none', stillCurrent, diagnostic);
+    if (await selectModelSettings('gpt-6-2', 'none', stillCurrent, diagnostic, collect)) return true;
+    const why = modelSelectionWhy;
+    if (stillCurrent() && await selectModelSettings('gpt-instant-fallback', 'none', stillCurrent, diagnostic)) return true;
+    // The fallback only exists with the allowance used up: its "not offered" would hide the real reason.
+    modelSelectionWhy = why;
+    return false;
   }
   async function selectModelSettings(model, effort, stillCurrent = () => true, diagnostic, onCatalog) {
     modelSelectionWhy = '';
