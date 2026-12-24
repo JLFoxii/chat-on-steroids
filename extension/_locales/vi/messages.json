@@ -1234,5 +1234,8 @@
   },
   "content_retry_open_soon": {
     "message": "ChatGPT không mở dự án kịp thời. Bản bàn giao đã được lưu; ứng dụng sẽ sớm thử lại."
+  },
+  "content_instant_only_unconfirmed": {
+    "message": "GPT-6.2 Instant could not be selected, so nothing was sent"
   }
 }

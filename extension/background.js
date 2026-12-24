@@ -6444,7 +6444,7 @@ async function restoreChatgptTab(id, current = () => true, documentId = null) {
     await chrome.scripting.executeScript({ target, files: ['i18n.js'] });
     if (!current()) return false;
     // Rebuild the isolated-world DOM adapter before the recorder that consumes it.
-    await chrome.scripting.executeScript({ target, files: ['chatgpt-dom.js'] });
+    await chrome.scripting.executeScript({ target, files: ['instant-only.js', 'chatgpt-dom.js'] });
     if (!current()) return false;
     // The app's colors for the CoS parts of the page, before content.js, as the manifest loads them
     // (CodeRabbit on #2038): a restored tab otherwise keeps the defaults until it reloads.

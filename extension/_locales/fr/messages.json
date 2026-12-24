@@ -1336,5 +1336,8 @@
   },
   "content_retry_open_soon": {
     "message": "ChatGPT n'a pas ouvert le projet à temps. Le transfert est enregistré ; l'app réessaiera bientôt."
+  },
+  "content_instant_only_unconfirmed": {
+    "message": "Impossible de sélectionner GPT-6.2 Instantané, rien n’a été envoyé"
   }
 }

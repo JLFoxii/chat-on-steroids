@@ -100,6 +100,16 @@ it('writes no locked-fallback mark when the native control agrees with none', as
   expect(failures).toEqual([]);
 });
 
+it('sends an Instant-only build to the forced fallback whatever model was asked for', async () => {
+  const f = lockedFixture();
+  Object.assign(page.window, { COS_INSTANT_ONLY: true });
+  for (const [model, effort] of [['gpt-6-astra', 'high'], [null, null]] as const) {
+    const reports: unknown[] = [];
+    expect(await f.api.selectModelSettings(model, effort, () => true, (record: unknown) => reports.push(record))).toBe(true);
+    expect(modelSelectionDiagnostic.parse(reports.at(-1))).toMatchObject({ outcome: 'confirmed', resolved: { model: FALLBACK, effort: 'none' } });
+  }
+});
+
 // The safeguards stay: only this exact fallback lane is excused from the native value.
 it('still refuses an ordinary Instant lane whose native reasoning control says Medium', async () => {
   const f = lockedFixture('gpt-6-instant'), failures: string[] = [], reports: unknown[] = [];

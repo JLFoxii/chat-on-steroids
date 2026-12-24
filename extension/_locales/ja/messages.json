@@ -1234,5 +1234,8 @@
   },
   "content_retry_open_soon": {
     "message": "ChatGPT がプロジェクトを時間内に開きませんでした。引き継ぎは保存済みです。アプリはまもなく再試行します。"
+  },
+  "content_instant_only_unconfirmed": {
+    "message": "GPT-6.2 Instant could not be selected, so nothing was sent"
   }
 }

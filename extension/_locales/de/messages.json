@@ -1285,5 +1285,8 @@
   },
   "content_retry_open_soon": {
     "message": "ChatGPT hat das Projekt nicht rechtzeitig geöffnet. Die Übergabe ist gespeichert; die App versucht es in Kürze erneut."
+  },
+  "content_instant_only_unconfirmed": {
+    "message": "GPT-6.2 Instant could not be selected, so nothing was sent"
   }
 }

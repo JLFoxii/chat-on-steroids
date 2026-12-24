@@ -47,6 +47,7 @@
       ],
       "js": [
         "i18n.js",
+        "instant-only.js",
         "chatgpt-dom.js",
         "app-palette.js",
         "content.js"

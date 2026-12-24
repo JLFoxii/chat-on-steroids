@@ -1234,5 +1234,8 @@
   },
   "content_retry_open_soon": {
     "message": "ChatGPT 未能及时打开该项目。交接内容已保存；应用稍后将重试。"
+  },
+  "content_instant_only_unconfirmed": {
+    "message": "GPT-6.2 Instant could not be selected, so nothing was sent"
   }
 }

@@ -4486,6 +4486,27 @@ var CLF_DOM = (() => {
     }
     return [...byFamily].slice(0, 6).map(([key, efforts]) => `${String(key).slice(0, 24)}:${[...efforts].join('/')}`).join(' ').slice(0, 160);
   }, '');
+  // Instant-only build (instant-only.js): whatever was asked for, and also when nothing was, the
+  // message goes on GPT-6.2 Instant. With the allowance used up ChatGPT offers it as its fallback.
+  function instantOnly() { return globalThis.COS_INSTANT_ONLY === true; }
+  function instantCatalog(rows) {
+    if (!instantOnly() || !rows) return rows;
+    const lanes = list => list?.filter(lane => lane.effort === 'none');
+    // Newer pickers list native rows (cos-row-…): their lanes carry the provider model.
+    const instant = rows.filter(row => row.efforts.includes('none') &&
+      [row.id, ...(row.aliases || []), ...(row.pickerLanes || []).filter(l => l.effort === 'none').map(l => l.providerModel)]
+        .some(id => id === 'gpt-6-2' || id === 'gpt-instant-fallback'))
+      .map(row => ({ ...row, efforts: ['none'],
+        ...(row.legacyPickerRows ? { legacyPickerRows: lanes(row.legacyPickerRows) } : {}),
+        ...(row.pickerLanes ? { pickerLanes: lanes(row.pickerLanes) } : {}) }));
+    return instant.length ? instant : null;
+  }
+  async function selectAllowedModel(model, effort, stillCurrent = () => true, diagnostic, onCatalog) {
+    if (!instantOnly()) return selectModelSettings(model, effort, stillCurrent, diagnostic, onCatalog);
+    const collect = onCatalog && (rows => { const instant = instantCatalog(rows); if (instant) onCatalog(instant); });
+    return await selectModelSettings('gpt-6-2', 'none', stillCurrent, diagnostic, collect) ||
+      stillCurrent() && await selectModelSettings('gpt-instant-fallback', 'none', stillCurrent, diagnostic);
+  }
   async function selectModelSettings(model, effort, stillCurrent = () => true, diagnostic, onCatalog) {
     modelSelectionWhy = '';
     const started = Date.now(), pair = choice => choice ? { model: choice.id, effort: choice.effort } : null;
@@ -5102,7 +5123,8 @@ var CLF_DOM = (() => {
     sidebarListsProject,
     enterProject,
     visibleModelSelection,
-    inspectModelSettings,
+    inspectModelSettings: async (...args) => instantCatalog(await inspectModelSettings(...args)),
+    instantOnly,
     uploadImages,
     captureComposerDraft,
     hasComposerAttachments,
@@ -5114,7 +5136,7 @@ var CLF_DOM = (() => {
     connectorNames,
     pluginInstalledButtons,
     pluginManagementIdle,
-    selectModelSettings,
+    selectModelSettings: selectAllowedModel,
     modelSelectionFailure: () => modelSelectionWhy,
     temporaryChatReady: () => safe(() => {
       // The page's own state, where a mounted turn has published it. The glyph below is the only

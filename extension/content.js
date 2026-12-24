@@ -1088,8 +1088,16 @@
   function sendSubmittedText(stillCurrent, clearAcceptedDraft = true, beforeSend = null, acceptUserReceipt = null,
                              matchesUser = matchesSubmittedUser, receiptTimeoutMs = null, explain = null, mention = currentCoreMention(), sentRequest = null,
                              whileGenerating = false, stillCurrentAfterClick = null, beforeClick = null) {
-    return CLF_DOM.send({ stillCurrent, stillCurrentAfterClick, beforeClick, clearAcceptedDraft, beforeSend, acceptUserReceipt, matchesUser, receiptTimeoutMs, mention, explain, sentRequest, whileGenerating,
+    const send = () => CLF_DOM.send({ stillCurrent, stillCurrentAfterClick, beforeClick, clearAcceptedDraft, beforeSend, acceptUserReceipt, matchesUser, receiptTimeoutMs, mention, explain, sentRequest, whileGenerating,
       observeEvidence: check => { pageViewChecks.add(check); return () => pageViewChecks.delete(check); } });
+    // Goal follow-ups and continuations are typed into the chat as it stands: this is the one place
+    // every send passes. A message folded into a running turn keeps that turn's model.
+    if (!CLF_DOM.instantOnly() || whileGenerating) return send();
+    return CLF_DOM.selectModelSettings(null, null, stillCurrent).then(instant => {
+      if (instant) return send();
+      explain?.(t('content_instant_only_unconfirmed', 'GPT-6.2 Instant could not be selected, so nothing was sent'));
+      return false;
+    });
   }
   const GOAL_MARKER_INSTRUCTION = '\n\nFor this Goal session only: at the end of each final reply, write exactly one separate last line: [[COS_GOAL:COMPLETE]] if the entire requested task is finished, or [[COS_GOAL:CONTINUE]] if requested work remains. Do not claim completion for partial work. If user input is required, explain it and omit both markers.';
   function matchesUserSendReceipt(message, receipt) {
@@ -14064,7 +14072,8 @@
     return {
       get proof() { return proof; },
       current() {
-        if (!input.model?.startsWith('cos-row-')) return true;
+        // An Instant-only build replaces the requested row, so there is no row to re-prove.
+        if (CLF_DOM.instantOnly() || !input.model?.startsWith('cos-row-')) return true;
         const live = CLF_DOM.visibleModelSelection?.(true, true);
         return !!proof && live?.pickerRow === proof.row && live.model === proof.model &&
           live.reasoningEffort === proof.effort;

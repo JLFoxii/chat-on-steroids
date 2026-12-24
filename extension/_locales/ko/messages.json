@@ -1234,5 +1234,8 @@
   },
   "content_retry_open_soon": {
     "message": "ChatGPT가 프로젝트를 제때 열지 못했습니다. 인수인계는 저장되어 있으며 앱이 곧 다시 시도합니다."
+  },
+  "content_instant_only_unconfirmed": {
+    "message": "GPT-6.2 Instant could not be selected, so nothing was sent"
   }
 }

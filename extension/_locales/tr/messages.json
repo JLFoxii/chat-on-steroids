@@ -1285,5 +1285,8 @@
   },
   "content_retry_open_soon": {
     "message": "ChatGPT projeyi zamanında açmadı. Devir kaydedildi; uygulama kısa süre içinde yeniden deneyecek."
+  },
+  "content_instant_only_unconfirmed": {
+    "message": "GPT-6.2 Instant could not be selected, so nothing was sent"
   }
 }
