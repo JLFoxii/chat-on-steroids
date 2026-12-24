@@ -1562,6 +1562,13 @@ function upload() {
   return input;
 }
 describe('native image readiness', () => {
+  it('keeps a text draft current while a composer control stays busy', () => {
+    const pill = document.createElement('button');
+    pill.disabled = true; pill.setAttribute('aria-busy', 'true');
+    document.querySelector('form')!.append(pill);
+    const draft = api.captureComposerDraft(box.textContent);
+    expect(draft.current()).toBe(true); draft.dispose();
+  });
   it.each(['wrong filename', 'multiple actions', 'outside attachments'])('rejects a shell attachment lookalike: %s', variant => {
     const holder = document.createElement('div'); holder.setAttribute('data-composer-attachments', '');
     holder.innerHTML = '<div role="button" aria-label="app.webp"><img alt="app.webp"><button aria-label="Remover app.webp"></button></div>';

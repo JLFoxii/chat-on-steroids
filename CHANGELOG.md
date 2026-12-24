@@ -9,6 +9,9 @@ The app and the browser extension in `extension/` are versioned together. **Relo
 extension after updating the app**. If their bridge protocols are incompatible,
 the app refuses the extension and asks you to reload the matching copy.
 
+## [Unreleased]
+- **Goal and Loop messages are sent again when ChatGPT's model button stays busy.** The helper chat refused to send with "The composer changed; your draft was preserved" when ChatGPT kept its locked model button marked busy; it was taken for an upload still running.
+
 ## [2.1.61] — Compact & Resume back in Projects, queued messages that say why they wait, an optional usage chip, and a round of accessibility fixes
 Compact & Resume enters a Project again from ChatGPT's new sidebar, a queued message says what it is waiting for, an optional chip shows your ChatGPT usage limits beside the message box, and contrast, keyboard and screen reader fixes reach many screens. Windows Desktop tools can wait for and observe the screen, and an `apply_patch` move that fails no longer loses a binary file.
 ### 👉 After updating

@@ -1041,7 +1041,7 @@ var CLF_DOM = (() => {
       if (!same() || !host) return false;
       const current = [...host.querySelectorAll('button[aria-label]')].filter(node => composerFileName(node));
       return current.length === files.length && current.every(node => files.includes(node)) &&
-        !host.querySelector('[aria-busy="true"], [role="progressbar"], [data-inline-file-uploading]');
+        !uploadBusy(host);
     };
     return {
       attachments(nodes) { if (same()) files = [...nodes]; },
@@ -1052,7 +1052,7 @@ var CLF_DOM = (() => {
         if (!ownsAttachments() || !host) return false;
         const current = [...host.querySelectorAll('button[aria-label]')].filter(node => composerFileName(node));
         if (current.length !== files.length || current.some(node => !files.includes(node)) ||
-            host.querySelector('[aria-busy="true"], [role="progressbar"], [data-inline-file-uploading]')) return false;
+            uploadBusy(host)) return false;
         for (const node of current) {
           if (!same() || !node.isConnected) return false;
           node.click();
@@ -3266,6 +3266,11 @@ var CLF_DOM = (() => {
     }
     return /^Remove file(?: \d+)?: (.+)$/.exec(button.getAttribute('aria-label') || '')?.[1];
   }
+  // A composer control can stay busy (ChatGPT's locked model pill); a busy button is an upload only when it names a file.
+  function uploadBusy(host) {
+    return [...host.querySelectorAll('[aria-busy="true"], [role="progressbar"], [data-inline-file-uploading]')]
+      .some(node => node.tagName !== 'BUTTON' || composerFileName(node));
+  }
   function hasComposerAttachments() {
     const host = composerBox() || composerActions()?.host;
     return !!host && (!!host.querySelector('[data-inline-file-uploading], [role="progressbar"]') ||
@@ -3602,7 +3607,7 @@ var CLF_DOM = (() => {
           if (matches.every(group => group.length === 1) && new Set(matches.map(group => group[0])).size === images.length) ownedTiles = tiles;
         }
         if (!ownedTiles && (!png || tiles.length !== 1)) return;
-        const ready = !host.querySelector('[aria-busy="true"], [role="progressbar"], [data-inline-file-uploading]') &&
+        const ready = !uploadBusy(host) &&
           sendButtonEnabled(sendButton());
         if (!ownedTiles && ready) {
           // ChatGPT can timestamp a pasted PNG before it exposes the first tile. The
