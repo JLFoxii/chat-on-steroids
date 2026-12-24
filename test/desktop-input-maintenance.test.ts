@@ -323,7 +323,7 @@ async function worker(inputs: Array<{ id: string; conversationId: string | null;
   Object.assign(api, { query });
   const updated = (id: number, change: object) => tabUpdated.addListener.mock.calls[0]![0](id, change, tabs.find(tab => tab.id === id));
   vm.runInContext('Object.assign(testMaintenance, { offerStopTurns, noteTabConversation, ackCommand })', context);
-  return { ...api, scripting, updated, update, advance, navigator: browserNavigator, inspectModels: (context.testMaintenance as any).inspectRequestedModels as (request: unknown, background: boolean) => Promise<void>, ackDesktopInput: (context.testMaintenance as any).ackDesktopInput as (...args: string[]) => Promise<any>, drainCommandAcks: (context.testMaintenance as any).drainCommandAcks as () => Promise<any>, desktopInput: (context.testMaintenance as any).desktopInput as (...args: any[]) => Promise<any>, events: (context.testMaintenance as any).events as (message: any, sender: any, source: any) => Promise<any>, bind: (context.testMaintenance as any).bind as (message: any, sender: any, source: any) => Promise<any>, correlate: (context.testMaintenance as any).correlate as (message: any, sender: any, source: any) => Promise<any>, closed: (context.testMaintenance as any).closed as (message: any, sender: any, source: any) => Promise<any>, loadFailure: (context.testMaintenance as any).loadFailure as (message: any, sender: any, source: any) => Promise<any>, unpair: (context.testMaintenance as any).unpair as () => Promise<any>, pair: (context.testMaintenance as any).pair as () => Promise<any>, reloadForExtensionUpdate: (context.testMaintenance as any).reloadForExtensionUpdate as (...args: any[]) => Promise<void>, setWorkerStamp: (context.testMaintenance as any).setWorkerStamp as (value: string) => void, query, create, sendMessage, tabs, fetch, windows, remove, reload, runtimeReload, local, localSaved, saved };
+  return { ...api, scripting, updated, update, advance, navigator: browserNavigator, inspectModels: (context.testMaintenance as any).inspectRequestedModels as (request: unknown, background: boolean) => Promise<void>, ackDesktopInput: (context.testMaintenance as any).ackDesktopInput as (...args: unknown[]) => Promise<any>, drainCommandAcks: (context.testMaintenance as any).drainCommandAcks as () => Promise<any>, desktopInput: (context.testMaintenance as any).desktopInput as (...args: any[]) => Promise<any>, events: (context.testMaintenance as any).events as (message: any, sender: any, source: any) => Promise<any>, bind: (context.testMaintenance as any).bind as (message: any, sender: any, source: any) => Promise<any>, correlate: (context.testMaintenance as any).correlate as (message: any, sender: any, source: any) => Promise<any>, closed: (context.testMaintenance as any).closed as (message: any, sender: any, source: any) => Promise<any>, loadFailure: (context.testMaintenance as any).loadFailure as (message: any, sender: any, source: any) => Promise<any>, unpair: (context.testMaintenance as any).unpair as () => Promise<any>, pair: (context.testMaintenance as any).pair as () => Promise<any>, reloadForExtensionUpdate: (context.testMaintenance as any).reloadForExtensionUpdate as (...args: any[]) => Promise<void>, setWorkerStamp: (context.testMaintenance as any).setWorkerStamp as (value: string) => void, query, create, sendMessage, tabs, fetch, windows, remove, reload, runtimeReload, local, localSaved, saved };
 }
 
 // 2.1.47 round: a chat tab that loaded offline in the app's background window stayed on Chrome's
@@ -1811,8 +1811,8 @@ describe('one browser maintenance flight per desktop outbox publication', () => 
   it('durably replays an exact input ACK after HTTP loss and worker restart without sending text', async () => {
     const h = await worker([]);
     h.fetch.mockImplementation(async () => ({ ok: false, status: 503, json: async () => ({}) } as never));
-    const receipt = { id: firstId, owner: '7:original-document:0', conversationId: 'conversation-a', messageId: 'native-user-a' };
-    expect(await h.ackDesktopInput(receipt.id, receipt.owner, receipt.conversationId, receipt.messageId)).toMatchObject({ ok: true, queued: true });
+    const receipt = { id: firstId, owner: '7:original-document:0', conversationId: 'conversation-a', messageId: 'native-user-a', pickerProof:{row:'cos-row-01234567',model:'gpt-6-pro',effort:'low'} };
+    expect(await h.ackDesktopInput(receipt.id, receipt.owner, receipt.conversationId, receipt.messageId, receipt.pickerProof)).toMatchObject({ ok: true, queued: true });
     expect(h.localSaved.commandAckOutbox).toEqual([expect.objectContaining({ kind: 'input', ...receipt })]);
     const restarted = await worker([], undefined, JSON.parse(JSON.stringify(h.localSaved)));
     await restarted.drainCommandAcks();
@@ -1822,6 +1822,16 @@ describe('one browser maintenance flight per desktop outbox publication', () => 
     expect(restarted.localSaved.commandAckOutbox).toEqual([]);
     expect(restarted.create).not.toHaveBeenCalled();
     expect(restarted.sendMessage).not.toHaveBeenCalled();
+  });
+  it('retains the first native proof when two acknowledgements race for the same delivery', async () => {
+    const h = await worker([]);
+    h.fetch.mockImplementation(async () => ({ ok: false, status: 503, json: async () => ({}) } as never));
+    const args = [firstId, 'owner', 'conversation-a', 'native-a'];
+    const proofs = ['gpt-a', 'gpt-b'].map(model => ({ row: 'cos-row-01234567', effort: 'low', model }));
+    const outcomes = await Promise.all(proofs.map(proof => h.ackDesktopInput(...args, proof)));
+    expect(outcomes.filter(item => item.ok)).toHaveLength(1);
+    expect(outcomes.filter(item => item.error === 'conflicting_send_receipt')).toHaveLength(1);
+    expect(h.localSaved.commandAckOutbox).toEqual([expect.objectContaining({pickerProof: proofs[outcomes.findIndex(item => item.ok)]})]);
   });
   it('rejects a different receipt for the same input and never acknowledges failed durable custody', async () => {
     const h = await worker([]);
