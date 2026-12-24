@@ -8707,6 +8707,11 @@
   async function setMode(next, now) {
     const stoppingPending = next === 'off' && (objectiveBusy || goalConfig?.objectiveSavePending === true);
     if (menuBusy || (next === now && !stoppingPending)) return;
+    // Turning a run on with an unsent message, or with nothing saved, opens the editor first.
+    // A second click on the same mode starts from what is saved or what the chat already asked.
+    const unsent = now === 'off' && next !== 'off' ? CLF_DOM.composerLines().trim() : '';
+    if (now === 'off' && next !== 'off' && (unsent || !goalConfig?.objective) && !(menuEditing && menuMode === next))
+      return void openObjectiveEditor(menuDraft || unsent, next);
     if (next === 'goal') return void setSetting('goal', true);
     if (next === 'loop') return void setSetting('loop', true);
     const stop = setSetting(now === 'loop' ? 'loop' : 'goal', false);
@@ -8820,6 +8825,8 @@
       }
       const current = () => alive && objectiveSaveOwner === owner && epoch === saveEpoch &&
         conversationId === where.id && CLF_DOM.conversationId() === where.id;
+      // The message moved into the goal: left in the box it would block the goal's own send.
+      if (goal && sendText(CLF_DOM.composerText()) === sendText(goal)) CLF_DOM.insertPrompt('', true);
       const reply = await ask({ type: 'goal_objective', conversationId: where.id, text: goal, mode: which }, current);
       if (!current()) return;
       if (!reply || reply.ok !== true) {

@@ -25868,6 +25868,27 @@ describe('the goal loop', () => {
       ]);
       expect(live.sent.filter(message => message.type === 'goal_draft')).toHaveLength(0);
     });
+    it.each(['', 'An older goal'])('opens the editor with the unsent message before Goal starts (saved: "%s")', async saved => {
+      const goal = { enabled: false, own: true, mode: 'goal', hasKey: true, model: MODEL, objective: saved, blocked: '' };
+      live = await harness(`https://chatgpt.com/c/${CHAT}`, {
+        activity: () => ({ ok: true, data: { entries: [], stream: [], nextSince: 0, pendingTools: 0, goal: { ...goal } } }),
+        settings_set: () => ({ ok: true, data: {} })
+      }, undefined, false, true);
+      const doc = live.document;
+      doc.querySelector('#prompt-textarea')!.textContent = 'Prepare my talk';
+      await live.hook.pullActivity();
+      live.hook.injectControl();
+      live.hook.toggleMenu();
+      const click = () => (doc.querySelector('.clf-menu-mode-option[data-clf-mode="goal"]') as HTMLButtonElement).click();
+      click();
+      await settle();
+      expect((doc.querySelector('[data-clf-goal-input]') as HTMLTextAreaElement).value).toBe('Prepare my talk');
+      expect(live.sent.filter(m => m.type === 'settings_set' || m.type === 'goal_draft')).toHaveLength(0);
+      click();
+      await settle();
+      expect(live.sent.filter(m => m.type === 'settings_set')).toEqual([expect.objectContaining({ goal: true })]);
+    });
+
     it('offers a safe named retry from Off only for an interrupted objective save', async () => {
       await open();
       const held = { enabled: false, own: true, mode: 'loop', hasKey: true, model: MODEL,

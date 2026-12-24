@@ -10659,7 +10659,18 @@ export function initChat(next: Deps): void {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-mode]');
     if (!button || button.disabled) return;
     const select = $<HTMLSelectElement>('chatAutomation');
-    select.value = button.dataset.mode!;
+    const next = button.dataset.mode!;
+    const objective = $<HTMLTextAreaElement>('sessionObjective');
+    // In a chat that already exists, turning a run on with an unsent message, or with nothing saved,
+    // opens the editor first. A second click starts from what is saved or what the chat already asked.
+    const draft = $<HTMLTextAreaElement>('chatInput').value.trim();
+    if (selectedId && select.value === 'off' && (next === 'goal' || next === 'loop') && objectiveEditMode !== next &&
+        (draft || !objective.value.trim() || objective.dataset.edited)) {
+      openObjectiveEditor(next);
+      if (draft) { objective.value = draft; objective.dispatchEvent(new Event('input')); }
+      return;
+    }
+    select.value = next;
     select.dispatchEvent(new Event('change'));
     $<HTMLDetailsElement>('composerSettings').open = false;
     $('composerSettings').querySelector<HTMLElement>('summary')!.focus();
@@ -10772,6 +10783,9 @@ export function initChat(next: Deps): void {
       const text = objective.value.trim();
       if (!text) return;
       closeObjectiveEditor();
+      const composed = $<HTMLTextAreaElement>('chatInput');
+      // The message moved into the goal; it is not left to be sent a second time.
+      if (composed.value.trim() === text) { composed.value = ''; composed.dispatchEvent(new Event('input')); }
       const mode = $<HTMLSelectElement>('sessionObjectiveMode').value as 'goal' | 'loop';
       const button = $<HTMLButtonElement>(buttonId); button.dataset.busy = 'true'; paintTaskActions();
       const requestId = crypto.randomUUID(); goalProgress = { requestId, selection, phase: 'saving', text: '' }; paintGoalProgress();
