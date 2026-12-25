@@ -28512,7 +28512,7 @@ describe('delegating a message to Codex from the gear', () => {
     expect(armed()).toBe('true');
   });
 
-  it('delegates every Goal step while Goal runs', async () => {
+  it('delegates every Goal step until the goal is reached', async () => {
     let draft: unknown = null;
     const goal = { enabled: true, get draft() { return draft; } };
     const sends = await open({ goal_ack: () => { draft = null; return { ok: true, data: { acknowledged: true } }; } }, goal);
@@ -28524,6 +28524,43 @@ describe('delegating a message to Codex from the gear', () => {
     await settle(400);
     expect(sends).toHaveLength(1);
     expect(sends[0]!.text).toMatch(/^Go on[\s\S]*COS_DELEGATE/);
+    expect(armed()).toBe('true');
+    draft = { token: 'done', conversationId: chat, turnId: 't-2', stage: 'no-reply', model: 'm', text: '', reply: '', error: null };
+    await live!.hook.pullActivity();
+    await settle(400);
+    expect(armed()).toBe('false');
+  });
+
+  it('keeps the switch and binds the Goal when a new chat opens on a delegated message ChatGPT escaped', async () => {
+    const settings = { context: null, mentionCore: true, mentionPlugins: false, delegation: [{ id: 'gpt-6.3-astra', efforts: ['low'] }],
+      goal: { enabled: false, hasKey: true, model: 'm', objective: '', blocked: '' } };
+    const saved: any[] = [];
+    live = await harness('https://chatgpt.com/', {
+      settings_get: () => ({ ok: true, data: settings }),
+      goal_open: () => ({ ok: true, data: { reply: 'Read package_json', model: 'm' } }),
+      goal_objective: message => { saved.push(message); return { ok: true, data: { objective: message.text, mode: 'goal', enabled: true } }; },
+      activity: () => ({ ok: true, data: { entries: [], stream: [], nextSince: 0, pendingTools: 0, job: null, delegation: settings.delegation,
+        goal: { enabled: true, own: true, hasKey: true, model: 'm', objective: 'Find the version', mode: 'goal' } } })
+    });
+    await live.hook.pullActivity(); await settle();
+    live.document.querySelector('[data-testid="send-button"]')!.addEventListener('click', () => {
+      const sent = box().textContent!.trim().replace(/([_[\]])/g, '\\$1');
+      live!.dom.reconfigure({ url: `https://chatgpt.com/c/${chat}` });
+      userTurn(live!.document, 'goal-opening', sent, { sent: false });
+      box().textContent = '';
+      live!.hook.observe();
+    });
+    live.hook.injectControl(); live.hook.toggleMenu();
+    tick('on');
+    (live.document.querySelector('.clf-menu-goal-link') as HTMLButtonElement).click();
+    const input = live.document.querySelector('[data-clf-goal-input]') as HTMLTextAreaElement;
+    input.value = 'Find the version';
+    input.dispatchEvent(new live.window.Event('input', { bubbles: true }));
+    (live.document.querySelector('.clf-menu-goal-save') as HTMLButtonElement).click();
+    await settle(400);
+    live.hook.observe(); await live.hook.pullActivity(); await settle();
+    expect(saved).toEqual([expect.objectContaining({ conversationId: chat, text: 'Find the version', mode: 'goal' })]);
+    if (!live.document.querySelector('[data-clf-menu]:not([hidden])')) live.hook.toggleMenu();
     expect(armed()).toBe('true');
   });
 

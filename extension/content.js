@@ -1237,8 +1237,9 @@
     if (!DELEGATION_NOTE.test(CLF_DOM.composerText() || '')) return sending;
     return sending.then(sent => { if (sent === true) delegationSent(from); return sent; });
   }
+  // The page typed every text sent here, and ChatGPT may hand such text back Markdown-escaped.
   function sendComposerText(stillCurrent, clearAcceptedDraft = true, beforeSend = null, acceptUserReceipt = null,
-                             matchesUser = matchesSubmittedUser, receiptTimeoutMs = null, explain = null, mention = chatMentions(), sentRequest = null,
+                             matchesUser = matchesSubmittedBootstrap, receiptTimeoutMs = null, explain = null, mention = chatMentions(), sentRequest = null,
                              whileGenerating = false, stillCurrentAfterClick = null, beforeClick = null) {
     const send = () => CLF_DOM.send({ stillCurrent, stillCurrentAfterClick, beforeClick, clearAcceptedDraft, beforeSend, acceptUserReceipt, matchesUser, receiptTimeoutMs, mention, explain, sentRequest, whileGenerating,
       observeEvidence: check => { pageViewChecks.add(check); return () => pageViewChecks.delete(check); } });
@@ -3184,7 +3185,7 @@
     // evaluated on the existing observer, rather than only on the one route-change edge.
     if (id && pendingObjectiveSend?.accepted && pendingObjectiveSend.current()) {
       const users = CLF_DOM.messages().filter(message => message.role === 'user');
-      if (users.length === 1 && matchesSubmittedUser(users[0], pendingObjectiveSend.text)) {
+      if (users.length === 1 && matchesSubmittedBootstrap(users[0], pendingObjectiveSend.text)) {
         const carried = pendingObjective;
         const carriedMode = pendingObjectiveMode;
         const boundEpoch = epoch;
@@ -9214,7 +9215,7 @@
     // Programmatic sends do not reliably bubble the synthetic button click through the
     // document listener in every ChatGPT renderer. Mint the same receipt explicitly at the
     // irreversible boundary so the first user row can open its local generation.
-    rememberUserSend();
+    rememberUserSend(true);
     const openingSend = { text: opening, current: submittedSendLifetime(null, openingEpoch), accepted: false };
     const sendingTarget = () => pendingObjectiveSend === openingSend && openingSend.current() &&
       pendingObjective === goal && goalConfig?.enabled === true && pendingObjectiveMode === (mode === 'loop' ? 'loop' : 'goal');
@@ -12120,6 +12121,11 @@
       // The model read the conversation and decided the thing the user asked for is done.
       // That is the loop ending the way it is meant to, not a failure.
       goalDraft = null;
+      // The delegated run is over: the next message is the person's own again.
+      if (delegationChats[conversationId]) {
+        delete delegationChats[conversationId];
+        saveDelegation();
+      }
       setGoalPhase('done');
       await ask({ type: 'goal_ack', conversationId, token: draft.token }).catch(() => undefined);
       return;
