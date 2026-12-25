@@ -3100,7 +3100,11 @@ var CLF_DOM = (() => {
         let mentionedDraft = null;
         let mentionPlain = '';
         let priorMentions = new Set();
-        const ownMentions = () => mentionAdded ? [...box.querySelectorAll(`[app-mention-path="${mention.path}"]`)].filter(node => !priorMentions.has(node)) : [];
+        // One app, or several (Core and Plugins) added in order.
+        const wantedMentions = Array.isArray(mention) ? mention : mention ? [mention] : [];
+        const addedPaths = new Set();
+        const ownMentions = () => mentionAdded ? [...box.querySelectorAll('[app-mention-path]')].filter(node =>
+          !priorMentions.has(node) && addedPaths.has(node.getAttribute('app-mention-path'))) : [];
         const finish = (value, why = attempted ? 'not-accepted' : 'send-not-ready') => {
           if (done) return;
           if (!value) refused(why);
@@ -3127,8 +3131,8 @@ var CLF_DOM = (() => {
         // at least one task, then for the editor's token; the last pass accepts that it was dropped.
         const settleMention = (last = false) => {
           if (done || !mentioning || !mentionTicked) return;
-          const own = ownMentions().filter(node => node.isConnected);
-          if (!own.length && !last) return;
+          const own = new Set(ownMentions().filter(node => node.isConnected).map(node => node.getAttribute('app-mention-path')));
+          if (own.size < addedPaths.size && !last) return;
           mentioning = false;
           for (const pending of mentionTimers) clearTimeout(pending);
           mentionTimers = [];
@@ -3171,14 +3175,18 @@ var CLF_DOM = (() => {
                 !box.isConnected || draftText() !== (mentionedDraft ?? submitted) || busy() || sendButton() !== control ||
                 !sendButtonEnabled(control) || box.getAttribute('aria-disabled') === 'true' ||
                 box.getAttribute('contenteditable') === 'false') return finish(false, 'send-not-ready');
-            if (mention && !mentionTried) {
+            if (wantedMentions.length && !mentionTried) {
               mentionTried = true;
               priorMentions = new Set(box.querySelectorAll('[app-mention-path]'));
               mentionPlain = promptWithoutMentions(box);
-              const added = addAppMention(box, mention);
-              if (added === false) return finish(false, 'mention-not-restored');
-              if (added) {
+              for (const wanted of wantedMentions) {
+                const added = addAppMention(box, wanted);
+                if (added === false) return finish(false, 'mention-not-restored');
+                if (!added) continue;
+                addedPaths.add(wanted.path);
                 mentionAdded = true;
+              }
+              if (mentionAdded) {
                 mentioning = true;
                 resumeClick = () => click(true);
                 // One task later by a message, not a 0 ms timer: Firefox held that timer 25 s in
@@ -4344,6 +4352,10 @@ var CLF_DOM = (() => {
       if (typeof onFallback === 'function') onFallback();
       return true;
     }
+    // A temporary chat shows "Instant" and answers on it while this attribute keeps the saved
+    // preference (Medium, live 2026-12-25). The page's own state already says GPT-6.2 without
+    // reasoning here, so the words on the button settle it.
+    if (owned && instantOnly() && effort === 'none' && [choice.id, choice.familyId].includes('gpt-6-2') && /instant/i.test(native.textContent || '')) return true;
     return !nativeOwned || !['none', 'low', 'medium', 'high'].includes(effort) ||
       (owned && native.getAttribute('data-selected-reasoning-effort') === effort);
   }
@@ -4545,14 +4557,21 @@ var CLF_DOM = (() => {
     // The shown Instant fallback was accepted although the native control kept another value (#2571).
     const onFallback = () => { trace.lockedFallback = true; };
     const confirmAfterClose = async (expected, version, nativeOwned) => {
-      if (!stillCurrent()) return selectionFailed('the chat changed meanwhile', 'owner-lost');
-      const after = await readPickerState(); observe(after);
-      const current = after?.choices.find(choice => choice.bucket === after.currentBucket);
-      if (!stillCurrent()) return selectionFailed('the chat changed meanwhile', 'owner-lost');
-      return after?.version === version && current?.available === true &&
-        current.id === expected.id && current.familyId === expected.familyId &&
-        current.effort === expected.effort && (!scoped || selectedModelMatches(after, current)) && nativeReasoningMatches(current, nativeOwned || nativeReasoningOwned(), onFallback) ||
-        selectionFailed('the model or reasoning effort changed after closing the picker', 'changed');
+      // ChatGPT can apply the choice a moment after its picker closed. An Instant-only build has
+      // one possible choice, so it waits for the page to show it.
+      for (let wait = instantOnly() ? 10 : 0; ; wait--) {
+        if (!stillCurrent()) return selectionFailed('the chat changed meanwhile', 'owner-lost');
+        const after = await readPickerState(); observe(after);
+        const current = after?.choices.find(choice => choice.bucket === after.currentBucket);
+        if (!stillCurrent()) return selectionFailed('the chat changed meanwhile', 'owner-lost');
+        const same = after?.version === version && current?.available === true &&
+          current.id === expected.id && current.familyId === expected.familyId &&
+          current.effort === expected.effort && (!scoped || selectedModelMatches(after, current));
+        if (same && nativeReasoningMatches(current, nativeOwned || nativeReasoningOwned(), onFallback)) return true;
+        if (wait <= 0) return selectionFailed('the model or reasoning effort changed after closing the picker: ' +
+          (same ? `its button says ${modelPickerTrigger()?.getAttribute('data-selected-reasoning-effort') ?? 'nothing'} for ${current.id}` : !after ? 'unreadable' : `${after.version}/${current?.id ?? 'none'}/${current?.effort ?? 'none'} instead of ${version}/${expected.id}/${expected.effort}`), 'changed');
+        await new Promise(resolve => setTimeout(resolve, 300));
+      }
     };
     let result = false, discovered = null;
     const scoped = /^cos-row-[0-9a-f]{8}(?:-[a-zA-Z0-9._-]+)?$/.test(model || '');

@@ -71,7 +71,9 @@ it('answers a long task with an id and returns its result on the follow-up', asy
 it.each([
   [{ tache: 'x', modele: 'gpt-y' }, 'modele inconnu'],
   [{ tache: 'x', modele: 'gpt-x', effort: 'ultra' }, 'non proposé'],
-  [{ tache: 'x', modele: 'gpt-x', dossier: '/nulle/part' }, 'dossier introuvable']
+  [{ tache: 'x', modele: 'gpt-x', dossier: '/nulle/part' }, 'dossier introuvable'],
+  [{ tache: 'x', modele: 'gpt-x', ecriture: true }, 'dossier précis'],
+  [{ tache: 'x', modele: 'gpt-x', ecriture: true, dossier: '/' }, 'dossier précis']
 ])('refuses %j without starting Codex', async (args, message) => {
   const reply = await ask('deleguer', args);
   expect(reply.isError).toBe(true);

@@ -1909,10 +1909,10 @@ probe tool call (#952). Workers, Continue recovery, Goal and Loop always keep Co
 because they need the app to answer. A Goal helper decision (`purpose: 'decision'`)
 never gets an app mention. A fresh-turn continue (`purpose: 'rotation'`, #1402)
 also keeps Core.
-An independent default-off `ui.mentionPlugins` preference selects **Plugins instead of Core**
-for ordinary user-authored prompts COS sends; Goal/Loop and fresh-turn continues follow the
-Core mention as before, workers and recovery always select Core, and decision helpers still
-select neither. The Plugins token comes only from this page's provider system hints and
+An independent default-off `ui.mentionPlugins` preference adds **Plugins beside Core** on every
+prompt COS sends in a user's chat, Goal/Loop, recovery and fresh-turn continues included; workers
+select Core alone and decision helpers still select neither. A message the gear delegates to Codex
+(`withDelegation` in content.js) adds Plugins whatever the setting says. The Plugins token comes only from this page's provider system hints and
 must name exactly one of this installation's proven Plugins app IDs (`connectorApps`), so a
 provider rename keeps working and a same-named different ID cannot replace it. Before any
 Plugins ID is proven, the existing exact-name match (including the optional computer suffix)

@@ -858,3 +858,15 @@ it('sends an observed legacy row by its scoped ID only with unambiguous catalog 
   publish([legacy]); dom.window.document.querySelector<HTMLButtonElement>('[data-model="gpt-test"]')!.click();
   expect(composerSendModel()).toEqual({model:provider,reasoningEffort:effort});
 });
+
+it('uses the one Instant lane the account offers when a saved default no longer matches it', async () => {
+  dom = new JSDOM(await readFile('src/renderer/index.html', 'utf8'));
+  vi.stubGlobal('window', dom.window); vi.stubGlobal('document', dom.window.document);
+  Object.assign(dom.window, { api: { getChatModels: async () => ({ ok: true, data: { state: 'ready', requestedAt: 1, observedAt: 2,
+    models: [{ id: 'gpt-6-2', label: 'GPT-6.2', efforts: ['none'] }] } }) } });
+  const { initChatModels, applyChatModels, applyComposerSessionModel, composerSendModel } = await import('../src/renderer/chat-models.js');
+  initChatModels(); applyComposerSessionModel(null, null);
+  applyChatModels({ ui: { defaultChatModel: 'gpt-instant-fallback', defaultChatReasoning: 'none' }, multiAgent: {}, goal: {} } as Config);
+  await Promise.resolve();
+  expect(composerSendModel()).toEqual({ model: 'gpt-6-2', reasoningEffort: 'none' });
+});

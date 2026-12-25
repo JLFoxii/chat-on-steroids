@@ -2693,11 +2693,11 @@ describe('desktop input delivery and helper ownership', () => {
       { name: 'Chat On Steroids Core (Windows)', path: 'app://asdk_app_win_core' },
       { name: 'Chat On Steroids Plugins (Windows)', path: 'app://asdk_app_win_plugins' }
     ], { path: 'app://asdk_app_win_core', name: 'Chat On Steroids Core (Windows)' }, {}],
-    ['opt-in selects this computer\'s Plugins', true, [
+    ['opt-in adds this computer\'s Plugins to Core', true, [
       { name: 'Chat On Steroids Plugins', path: 'app://asdk_app_other_plugins' },
       { name: 'Chat On Steroids Core (Windows)', path: 'app://asdk_app_win_core' },
       { name: 'Chat On Steroids Plugins (Windows)', path: 'app://asdk_app_win_plugins' }
-    ], { path: 'app://asdk_app_win_plugins', name: 'Chat On Steroids Plugins (Windows)' }, {}],
+    ], [{ path: 'app://asdk_app_win_core', name: 'Chat On Steroids Core (Windows)' }, { path: 'app://asdk_app_win_plugins', name: 'Chat On Steroids Plugins (Windows)' }], {}],
     // Without this computer's own Plugins app the message keeps Core: never another computer's
     // app, and never no app at all on an account that attaches apps only when mentioned (#861).
     ['opt-in never substitutes another computer\'s Plugins and keeps Core', true, [
@@ -2719,29 +2719,27 @@ describe('desktop input delivery and helper ownership', () => {
       { name: 'Chat On Steroids Core (Windows)', path: 'app://asdk_app_win_core' },
       { name: 'Chat On Steroids Plugins (Windows)', path: 'app://asdk_app_win_plugins' }
     ], { path: 'app://asdk_app_win_core', name: 'Chat On Steroids Core (Windows)' }, { finishOwner: 'goal-run' }],
-    ['opt-in retains Core for Goal completion', true, [
+    ['opt-in adds Plugins for Goal completion', true, [
       { name: 'Chat On Steroids Core (Windows)', path: 'app://asdk_app_win_core' },
       { name: 'Chat On Steroids Plugins (Windows)', path: 'app://asdk_app_win_plugins' }
-    ], { path: 'app://asdk_app_win_core', name: 'Chat On Steroids Core (Windows)' }, { finishOwner: 'goal-run' }],
-    ['opt-in retains Core for Loop automation', true, [
+    ], [{ path: 'app://asdk_app_win_core', name: 'Chat On Steroids Core (Windows)' }, { path: 'app://asdk_app_win_plugins', name: 'Chat On Steroids Plugins (Windows)' }], { finishOwner: 'goal-run' }],
+    ['opt-in adds Plugins for Loop automation', true, [
       { name: 'Chat On Steroids Core (Windows)', path: 'app://asdk_app_win_core' },
       { name: 'Chat On Steroids Plugins (Windows)', path: 'app://asdk_app_win_plugins' }
-    ], { path: 'app://asdk_app_win_core', name: 'Chat On Steroids Core (Windows)' }, { automation: 'loop' }],
-    ['opt-in retains Core for Goal automation', true, [
+    ], [{ path: 'app://asdk_app_win_core', name: 'Chat On Steroids Core (Windows)' }, { path: 'app://asdk_app_win_plugins', name: 'Chat On Steroids Plugins (Windows)' }], { automation: 'loop' }],
+    ['opt-in adds Plugins for Goal automation', true, [
       { name: 'Chat On Steroids Core (Windows)', path: 'app://asdk_app_win_core' },
       { name: 'Chat On Steroids Plugins (Windows)', path: 'app://asdk_app_win_plugins' }
-    ], { path: 'app://asdk_app_win_core', name: 'Chat On Steroids Core (Windows)' }, { automation: 'goal' }],
-    // Live 2026-10-16: every ordinary message the app sends carries automation 'off'. Read as "an
-    // automated send", it kept Core on all of them and the option never took effect.
-    ['opt-in selects Plugins for an ordinary message with automation off', true, [
+    ], [{ path: 'app://asdk_app_win_core', name: 'Chat On Steroids Core (Windows)' }, { path: 'app://asdk_app_win_plugins', name: 'Chat On Steroids Plugins (Windows)' }], { automation: 'goal' }],
+    ['opt-in adds Plugins for an ordinary message with automation off', true, [
       { name: 'Chat On Steroids Core (Windows)', path: 'app://asdk_app_win_core' },
       { name: 'Chat On Steroids Plugins (Windows)', path: 'app://asdk_app_win_plugins' }
-    ], { path: 'app://asdk_app_win_plugins', name: 'Chat On Steroids Plugins (Windows)' }, { automation: 'off' }],
-    ['opt-in retains Core for a fresh-turn rotation', true, [
+    ], [{ path: 'app://asdk_app_win_core', name: 'Chat On Steroids Core (Windows)' }, { path: 'app://asdk_app_win_plugins', name: 'Chat On Steroids Plugins (Windows)' }], { automation: 'off' }],
+    ['opt-in adds Plugins for a fresh-turn rotation', true, [
       { name: 'Chat On Steroids Core (Windows)', path: 'app://asdk_app_win_core' },
       { name: 'Chat On Steroids Plugins (Windows)', path: 'app://asdk_app_win_plugins' }
-    ], { path: 'app://asdk_app_win_core', name: 'Chat On Steroids Core (Windows)' }, { purpose: 'rotation' }]
-  ] as const)('selects one managed-message app: %s', async (_case, preferPlugins, candidates, expected, extra) => {
+    ], [{ path: 'app://asdk_app_win_core', name: 'Chat On Steroids Core (Windows)' }, { path: 'app://asdk_app_win_plugins', name: 'Chat On Steroids Plugins (Windows)' }], { purpose: 'rotation' }]
+  ] as const)('mentions the managed-message apps: %s', async (_case, preferPlugins, candidates, expected, extra) => {
     live = await harness(`https://chatgpt.com/c/${chatA}`, {
       status: () => ({ connected: true, paired: true, port: 8765, pending: 0, connectorNames: {
         core: 'Chat On Steroids Core (Windows)', desktop: 'Chat On Steroids Desktop (Windows)', plugins: 'Chat On Steroids Plugins (Windows)' } }),
@@ -2769,11 +2767,11 @@ describe('desktop input delivery and helper ownership', () => {
   it.each([
     ['a renamed app by its proven id', [{ appId: 'asdk_app_win_plugins', name: 'Previous name' }], [
       { name: '作業用 Tools', path: 'app://asdk_app_win_plugins' }
-    ], { path: 'app://asdk_app_win_plugins', name: '作業用 Tools' }, true],
+    ], [{ path: 'app://asdk_app_win_core', name: 'Chat On Steroids Core (Windows)' }, { path: 'app://asdk_app_win_plugins', name: '作業用 Tools' }], true],
     ['the proven app instead of a same-named different app', [{ appId: 'asdk_app_win_plugins', name: 'Previous name' }], [
       { name: 'Chat On Steroids Plugins (Windows)', path: 'app://asdk_app_other_plugins' },
       { name: '作業用 Tools', path: 'app://asdk_app_win_plugins' }
-    ], { path: 'app://asdk_app_win_plugins', name: '作業用 Tools' }, true],
+    ], [{ path: 'app://asdk_app_win_core', name: 'Chat On Steroids Core (Windows)' }, { path: 'app://asdk_app_win_plugins', name: '作業用 Tools' }], true],
     ['Core when only a same-named different id is listed', [{ appId: 'asdk_app_win_plugins', name: 'Previous name' }], [
       { name: 'Chat On Steroids Plugins (Windows)', path: 'app://asdk_app_other_plugins' }
     ], { path: 'app://asdk_app_win_core', name: 'Chat On Steroids Core (Windows)' }, true],
@@ -2821,7 +2819,7 @@ describe('desktop input delivery and helper ownership', () => {
     adapter.send = (options: { mention?: unknown }) => { mentions.push(options.mention ?? null); return send(options); };
     expect(await live.runtimeMessage({ type: 'clf-desktop-input', id: inputId, conversationId: chatA })).toEqual({ ok: true });
     expect(mentions).toEqual([expected]);
-    expect(sentMentions).toEqual(expected ? [expected] : []);
+    expect(sentMentions).toEqual(expected ? [expected].flat() : []);
     expect(live.sent.filter(message => message.ack)).toEqual([
       expect.objectContaining({ conversationId: chatA, messageId: 'm-proven-plugin-mention-user' })
     ]);
@@ -16272,7 +16270,7 @@ describe('the Compact & resume control', () => {
     const menu = live.document.querySelector('.clf-menu') as HTMLElement;
     expect(menu, 'the gear opened nothing').not.toBeNull();
     expect(menu.hidden).toBe(false);
-    expect([...menu.querySelectorAll('.clf-menu-row')].map((row) => (row as HTMLElement).dataset.clfRow)).toEqual([
+    expect([...menu.querySelectorAll('.clf-menu-row[data-clf-row]')].map((row) => (row as HTMLElement).dataset.clfRow)).toEqual([
       'autoCompact'
     ]);
     // Goal and Loop are one setting, so they are one control: three stops, one of them true.
@@ -28404,5 +28402,133 @@ describe('reconciling discarded streaming assistant messages via turn_messages',
       messageIds: ['msg-appr-keep'],
       settled: true
     });
+  });
+});
+
+describe('delegating a message to Codex from the gear', () => {
+  const chat = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const inputId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const core = { path: 'app://asdk_app_core1', name: 'Chat On Steroids Core' };
+  const plugins = { path: 'app://asdk_app_plugins1', name: 'Chat On Steroids Plugins' };
+  const box = () => live!.document.querySelector('#prompt-textarea') as HTMLElement;
+  const armed = () => live!.document.querySelector('[data-clf-delegate="on"]')!.getAttribute('aria-checked');
+
+  /** A chat whose app offers two Codex models, with the gear open and every native Send recorded. */
+  async function open(replies: Record<string, (message: Record<string, any>) => unknown> = {}, goal: Record<string, unknown> = {}, delegation: unknown = [
+    { id: 'gpt-6.3-astra', efforts: ['low', 'high'] }, { id: 'gpt-6-luna', efforts: ['low'] }
+  ]) {
+    live = await harness(`https://chatgpt.com/c/${chat}`, {
+      status: () => ({ connected: true, paired: true, port: 8765, pending: 0, connectorNames: {
+        core: core.name, desktop: 'Chat On Steroids Desktop', plugins: plugins.name } }),
+      activity: () => ({ ok: true, data: { entries: [], stream: [], nextSince: 0, pendingTools: 0, job: null, activeTurnId: null,
+        userAnchors: [], mentionCore: true, mentionPlugins: false, delegation, goal: { enabled: false, own: true, hasKey: true, model: 'm', ...goal } } }),
+      ...replies
+    });
+    live.hook.observe();
+    await live.hook.pullActivity(); await settle();
+    live.window.dispatchEvent(new live.window.MessageEvent('message', { source: live.window as unknown as Window, origin: 'https://chatgpt.com',
+      data: { type: 'cos-core-mention', candidates: [core, plugins], pluginList: true } }));
+    const sends: Array<{ text: string; mentions: Array<string | null> }> = [];
+    live.document.querySelector('[data-testid="send-button"]')!.addEventListener('click', () => {
+      const copy = box().cloneNode(true) as HTMLElement;
+      const mentions = [...copy.querySelectorAll('[app-mention-path]')].map(node => { node.remove(); return node.getAttribute('app-mention-path'); });
+      const text = copy.textContent!.trim();
+      sends.push({ text, mentions });
+      userTurn(live!.document, `delegated-${sends.length}`, text, { sent: false });
+      box().textContent = '';
+    });
+    live.hook.injectControl();
+    live.hook.toggleMenu();
+    return sends;
+  }
+  const tick = (key: string) => (live!.document.querySelector(`[data-clf-delegate="${key}"]`) as HTMLButtonElement).click();
+  async function personSends(text: string) {
+    box().textContent = text;
+    live!.trustedClick(live!.document.querySelector('[data-testid="send-button"]')!);
+    await settle(400);
+  }
+
+  it('delegates the next typed message with the chosen settings, then disarms', async () => {
+    const sends = await open();
+    tick('on');
+    const model = live!.document.querySelector('select[data-clf-delegate="model"]') as HTMLSelectElement;
+    model.value = 'gpt-6-luna';
+    model.dispatchEvent(new live!.window.Event('change', { bubbles: true }));
+    tick('write');
+    await personSends('Fix the parser');
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.text).toMatch(/^Fix the parser/);
+    expect(sends[0]!.text).toContain('modele="gpt-6-luna", effort="low", ecriture=true');
+    expect(sends[0]!.mentions).toEqual([core.path, plugins.path]);
+    expect(armed()).toBe('false');
+  });
+
+  it('sends the mission a temporary chat wrote in place of the message', async () => {
+    const asked: any[] = [];
+    const sends = await open({ goal_open: message => { asked.push(message); return { ok: true, data: { reply: 'Complete mission' } }; } });
+    tick('on'); tick('draft');
+    await personSends('Fix it');
+    expect(asked).toEqual([expect.objectContaining({ text: 'Fix it', delegation: true })]);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.text).toMatch(/^Complete mission/);
+    expect(sends[0]!.text).toContain('Pass the mission above unchanged');
+  });
+
+  it('sends nothing and keeps the message and the switch when the mission cannot be written', async () => {
+    const sends = await open({ goal_open: () => ({ ok: false, error: 'rate_limited' }) });
+    tick('on'); tick('draft');
+    await personSends('Fix it');
+    expect(sends).toEqual([]);
+    expect(box().textContent).toBe('Fix it');
+    expect(armed()).toBe('true');
+  });
+
+  it('gives the message back when ChatGPT refuses the send', async () => {
+    const sends = await open();
+    tick('on');
+    (live!.window as any).CLF_DOM.send = async () => false;
+    await personSends('Fix it');
+    expect(sends).toEqual([]);
+    expect(box().textContent!.trim()).toBe('Fix it');
+    expect(armed()).toBe('true');
+  });
+
+  it.each([['off', 'false'], ['goal', 'true']] as const)('delegates an app message with automation %s and leaves the switch %s', async (automation, after) => {
+    const sends = await open({ desktop_input: message => ({ ok: true, data: message.authorize || message.ack ? { ok: true } : { input: {
+      id: inputId, owner: 'o', text: 'Next step', model: null, reasoningEffort: null, purpose: 'user', images: [], automation } } }) });
+    tick('on');
+    expect(await live!.runtimeMessage({ type: 'clf-desktop-input', id: inputId, conversationId: chat })).toEqual({ ok: true });
+    expect(sends[0]!.text).toContain('[[COS_DELEGATE]]');
+    expect(sends[0]!.mentions).toEqual([core.path, plugins.path]);
+    expect(armed()).toBe(after);
+  });
+
+  it('never adds the note to the app\'s own helper message', async () => {
+    const sends = await open({ desktop_input: message => ({ ok: true, data: message.authorize || message.ack || message.response ? { ok: true } : { input: {
+      id: inputId, owner: 'o', text: 'Decide', model: null, reasoningEffort: null, purpose: 'decision', images: [] } } }) });
+    tick('on');
+    await live!.runtimeMessage({ type: 'clf-desktop-input', id: inputId, conversationId: chat });
+    expect(sends).toEqual([{ text: 'Decide', mentions: [] }]);
+    expect(armed()).toBe('true');
+  });
+
+  it('delegates every Goal step while Goal runs', async () => {
+    let draft: unknown = null;
+    const goal = { enabled: true, get draft() { return draft; } };
+    const sends = await open({ goal_ack: () => { draft = null; return { ok: true, data: { acknowledged: true } }; } }, goal);
+    live!.reply.set('activity', () => ({ ok: true, data: { entries: [], stream: [], nextSince: 0, pendingTools: 0, job: null,
+      delegation: [{ id: 'gpt-6.3-astra', efforts: ['low'] }], goal: { enabled: true, hasKey: true, model: 'm', draft } } }));
+    tick('on');
+    draft = { token: 'g', conversationId: chat, turnId: 't-1', stage: 'ready', model: 'm', text: 'Go on', reply: 'Go on', error: null };
+    await live!.hook.pullActivity();
+    await settle(400);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.text).toMatch(/^Go on[\s\S]*COS_DELEGATE/);
+    expect(armed()).toBe('true');
+  });
+
+  it('cannot be switched on while the app has no deleguer plugin', async () => {
+    await open({}, {}, null);
+    expect((live!.document.querySelector('[data-clf-delegate="on"]') as HTMLButtonElement).disabled).toBe(true);
   });
 });

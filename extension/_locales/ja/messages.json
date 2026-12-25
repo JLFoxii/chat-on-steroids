@@ -1237,5 +1237,44 @@
   },
   "content_instant_only_unconfirmed": {
     "message": "GPT-6.2 Instant could not be selected, so nothing was sent"
+  },
+  "content_delegate": {
+    "message": "Codex に任せる"
+  },
+  "content_delegate_note": {
+    "message": "次のメッセージのみ、またはゴール / ループ全体"
+  },
+  "content_delegate_missing": {
+    "message": "先にアプリで Deleguer プラグインを追加して有効にしてください"
+  },
+  "content_delegate_model": {
+    "message": "モデル"
+  },
+  "content_delegate_effort": {
+    "message": "推論レベル"
+  },
+  "content_delegate_folder": {
+    "message": "フォルダー（任意）"
+  },
+  "content_delegate_write": {
+    "message": "ファイルの変更を許可"
+  },
+  "content_delegate_draft": {
+    "message": "一時チャットで依頼文を作成"
+  },
+  "content_delegate_draft_note": {
+    "message": "先にメッセージを完全な依頼文にします。ゴールでは常に行われます。"
+  },
+  "content_delegate_drafting": {
+    "message": "一時チャットで依頼文を作成中"
+  },
+  "content_delegate_sending": {
+    "message": "依頼を送信中"
+  },
+  "content_delegate_failed": {
+    "message": "依頼は送信されませんでした"
+  },
+  "content_delegate_changed": {
+    "message": "依頼文の作成中にメッセージが変更されました"
   }
 }

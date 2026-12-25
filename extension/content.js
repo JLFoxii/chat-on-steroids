@@ -1085,8 +1085,160 @@
   // Goal, Loop, workers and recovery still need Core. A missing/ambiguous Plugins identity is
   // never replaced with another computer's app or an invented app id.
   let mentionPlugins = false;
-  function sendSubmittedText(stillCurrent, clearAcceptedDraft = true, beforeSend = null, acceptUserReceipt = null,
-                             matchesUser = matchesSubmittedUser, receiptTimeoutMs = null, explain = null, mention = currentCoreMention(), sentRequest = null,
+  /** Core, joined by this install's Plugins app when the setting or a delegated message asks for it. */
+  function chatMentions(core = currentCoreMention()) {
+    const plugins = mentionPlugins || DELEGATION_NOTE.test(CLF_DOM.composerText() || '') ? currentPluginsMention() : null;
+    return core && plugins ? [core, plugins] : core ?? plugins;
+  }
+
+  /**
+   * Delegation: ChatGPT stays on Instant and hands the work to Codex through the `deleguer` tool.
+   *
+   * Armed per chat from the gear, for its next message, or for as long as Goal or Loop runs there.
+   * The request travels as a note at the end of the message; the app cuts the note off again when it
+   * records the message (src/shared/delegation.ts holds the same pattern).
+   */
+  const DELEGATION_KEY = 'cosDelegation';
+  const DELEGATION_NOTE = /\s*(?:\\?\[){2}COS\\?_DELEGATE(?:\\?\]){2}[\s\S]*$/;
+  let delegationPrefs = { model: '', effort: '', folder: '', write: false, draft: false };
+  /** Armed chats by conversation id; 'new' is the next chat that has none yet. */
+  let delegationChats = {};
+  /** What Codex offers, from the app; null while the plugin is missing or off. */
+  let delegationModels = null;
+  let delegationPhase = '';
+  let delegationError = '';
+  /** The app-delivered message being sent belongs to a Goal or Loop run. */
+  let delegationRun = false;
+
+  function readDelegation(value) {
+    const prefs = value?.prefs || {};
+    const text = key => typeof prefs[key] === 'string' ? prefs[key] : '';
+    delegationPrefs = { model: text('model'), effort: text('effort'), folder: text('folder'), write: prefs.write === true, draft: prefs.draft === true };
+    delegationChats = value?.chats && typeof value.chats === 'object' ? { ...value.chats } : {};
+  }
+  function saveDelegation() {
+    delegationChats = Object.fromEntries(Object.entries(delegationChats).slice(-50));
+    if (globalThis.chrome?.storage?.local) void chrome.storage.local.set({ [DELEGATION_KEY]: { prefs: delegationPrefs, chats: delegationChats, by: RUN_ID } }).catch(() => undefined);
+    renderControl();
+  }
+  if (globalThis.chrome?.storage?.local) void chrome.storage.local.get(DELEGATION_KEY).then(stored => {
+    if (!alive) return;
+    readDelegation(stored?.[DELEGATION_KEY]);
+    renderControl();
+  }).catch(() => undefined);
+
+  function readDelegationModels(data) {
+    if (!('delegation' in data)) return;
+    delegationModels = Array.isArray(data.delegation) && data.delegation.length ? data.delegation : null;
+  }
+  const delegationChat = () => CLF_DOM.conversationId() || 'new';
+  /** The saved choice, moved to one Codex still offers. */
+  function delegationChoice() {
+    const model = delegationModels?.find(entry => entry.id === delegationPrefs.model) ?? delegationModels?.[0];
+    if (!model) return null;
+    return { model, effort: model.efforts.includes(delegationPrefs.effort) ? delegationPrefs.effort : model.efforts[0] };
+  }
+  const delegationArmed = () => delegationChats[delegationChat()] === true && delegationModels !== null;
+  function withDelegation(text, written = false) {
+    if (!delegationArmed() || DELEGATION_NOTE.test(text)) return text;
+    const { model, effort } = delegationChoice();
+    const folder = delegationPrefs.folder.trim();
+    return `${text}\n\n[[COS_DELEGATE]] Codex does this work, you steer it. If no tool, file or web access is needed, just answer. ` +
+      `Otherwise make ONE call to the "deleguer" tool of Chat On Steroids Plugins for the whole job: modele="${model.id}", effort="${effort}", ` +
+      `ecriture=${delegationPrefs.write}, dossier=${folder ? JSON.stringify(folder) : 'the exact folder the job concerns'}. ` +
+      (written ? 'Pass the mission above unchanged as tache. '
+        : 'Codex cannot see this chat: write tache as a complete brief (goal, context, exact paths, constraints, done criteria, checks). ') +
+      'Do not do or repeat the work with other tools. While it answers "En cours", call resultat. ' +
+      'Delegate again only if a done criterion failed. Then answer briefly in my language.';
+  }
+  /** ChatGPT took a delegated message: an ordinary chat is done with it, a Goal or Loop run keeps it. */
+  function delegationSent(from) {
+    const key = from || 'new';
+    if (!delegationChats[key]) return;
+    const running = delegationRun || Boolean(pendingObjective) || goalConfig?.enabled === true ||
+      (goalConfig?.own !== true && Boolean(goalConfig?.objective));
+    if (running) return void (key === 'new' && bindDelegation(CLF_DOM.conversationId()));
+    delete delegationChats[key];
+    saveDelegation();
+  }
+  /** The new chat a run was opened in has its id. */
+  function bindDelegation(id) {
+    if (!id || !delegationChats.new) return;
+    delete delegationChats.new;
+    delegationChats[id] = true;
+    saveDelegation();
+  }
+  function setDelegationPhase(phase, error = '') {
+    delegationPhase = phase;
+    delegationError = error;
+    dismissedGoalStage = null;
+    injectStage();
+  }
+  /** What was just said here, for the temporary chat that writes the mission. */
+  function delegationContext() {
+    return CLF_DOM.messages().slice(-6).map(message =>
+      `${message.role}: ${String(message.text || '').replace(DELEGATION_NOTE, '').slice(-3000)}`).join('\n\n');
+  }
+  /** Sends what the person wrote as a delegated message, first turned into a full mission when asked. */
+  async function sendDelegated() {
+    const target = CLF_DOM.conversationId() || null;
+    const original = CLF_DOM.composerLines().trim();
+    const onPage = submittedSendLifetime(target);
+    let lease = CLF_DOM.captureComposerDraft(CLF_DOM.composerText(), onPage);
+    let attempted = false, changed = false;
+    const failed = why => { if (onPage()) setDelegationPhase('failed', why); };
+    setDelegationPhase(delegationPrefs.draft ? 'drafting' : 'sending');
+    try {
+      let mission = '';
+      if (delegationPrefs.draft) {
+        const reply = await ask({ type: 'goal_open', text: original, delegation: true, context: target ? delegationContext() : '' });
+        if (!lease.untouched()) return failed(t('content_delegate_changed', 'the message changed while the mission was being written'));
+        mission = reply?.ok === true && typeof reply.data?.reply === 'string' ? reply.data.reply.trim() : '';
+        if (!mission) return failed(replyError(reply) || t('content_app_did_not_answer_lower', 'the app did not answer'));
+        setDelegationPhase('sending');
+      }
+      lease.dispose();
+      changed = true;
+      const inserted = mission ? CLF_DOM.insertPrompt(withDelegation(mission, true), true)
+        : CLF_DOM.insertPrompt(withDelegation('').trim(), 'append');
+      lease = CLF_DOM.captureComposerDraft(CLF_DOM.composerText(), onPage);
+      if (!inserted) return failed(t('content_goal_send_failed', 'ChatGPT would not send the message'));
+      let refusal = '';
+      const sent = await sendSubmittedText(() => attempted ? onPage() : lease.untouched(), true, async ready => {
+        if (!ready() || !lease.untouched()) return false;
+        rememberUserSend(true);
+        attempted = true;
+        return true;
+      }, null, matchesSubmittedBootstrap, null, why => { refusal ||= why; });
+      if (sent) setDelegationPhase('');
+      else failed(/\s/.test(refusal) ? refusal : t('content_goal_send_failed', 'ChatGPT would not send the message'));
+    } finally {
+      // Never clicked: the person's own words go back in the box.
+      if (changed && !attempted && lease.untouched()) CLF_DOM.insertPrompt(original, true);
+      lease.dispose();
+      if (delegationPhase !== 'failed') setDelegationPhase('');
+    }
+  }
+  /** The person's own Send in an armed chat. The page's own clicks are never trusted events. */
+  function takeDelegatedSend(event) {
+    if (!event.isTrusted || !delegationArmed()) return false;
+    const stop = () => { event.preventDefault(); event.stopImmediatePropagation(); return true; };
+    if (delegationPhase === 'drafting' || delegationPhase === 'sending') return stop();
+    if (generating || CLF_DOM.generating() || desktopInputBusy || goalBusy || nativeBusy || composerChat().state === 'moving' ||
+        !CLF_DOM.composerText().trim() || DELEGATION_NOTE.test(CLF_DOM.composerText())) return false;
+    stop();
+    void sendDelegated();
+    return true;
+  }
+
+  function sendSubmittedText(...args) {
+    const from = CLF_DOM.conversationId();
+    const sending = sendComposerText(...args);
+    if (!DELEGATION_NOTE.test(CLF_DOM.composerText() || '')) return sending;
+    return sending.then(sent => { if (sent === true) delegationSent(from); return sent; });
+  }
+  function sendComposerText(stillCurrent, clearAcceptedDraft = true, beforeSend = null, acceptUserReceipt = null,
+                             matchesUser = matchesSubmittedUser, receiptTimeoutMs = null, explain = null, mention = chatMentions(), sentRequest = null,
                              whileGenerating = false, stillCurrentAfterClick = null, beforeClick = null) {
     const send = () => CLF_DOM.send({ stillCurrent, stillCurrentAfterClick, beforeClick, clearAcceptedDraft, beforeSend, acceptUserReceipt, matchesUser, receiptTimeoutMs, mention, explain, sentRequest, whileGenerating,
       observeEvidence: check => { pageViewChecks.add(check); return () => pageViewChecks.delete(check); } });
@@ -1157,7 +1309,7 @@
   }
   listen(document, 'click', (event) => {
     const button = CLF_DOM.sendButton?.();
-    if (button && event.target && button.contains(event.target)) rememberUserSend();
+    if (button && event.target && button.contains(event.target) && !takeDelegatedSend(event)) rememberUserSend();
   }, true);
   listen(document, 'submit', (event) => {
     const composer = CLF_DOM.composer();
@@ -1173,7 +1325,9 @@
       composer.contains(event.target) &&
       event.key === 'Enter' &&
       !event.shiftKey &&
-      !event.isComposing
+      !event.isComposing &&
+      // Enter in an open @ or / list picks from it.
+      !(!document.querySelector('[role="listbox"]') && takeDelegatedSend(event))
     ) rememberUserSend();
   }, true);
 
@@ -3034,6 +3188,7 @@
         const carried = pendingObjective;
         const carriedMode = pendingObjectiveMode;
         const boundEpoch = epoch;
+        bindDelegation(id);
         pendingObjective = '';
         pendingObjectiveMode = 'goal';
         pendingObjectiveSend = null;
@@ -7431,6 +7586,7 @@
       if (typeof reply.data.followOutput === 'boolean') followOutput = reply.data.followOutput;
       if (typeof reply.data.mentionCore === 'boolean') mentionCore = reply.data.mentionCore;
       if (typeof reply.data.mentionPlugins === 'boolean') mentionPlugins = reply.data.mentionPlugins;
+      readDelegationModels(reply.data);
       if (reply.data.goal && typeof reply.data.goal === 'object') {
         goalConfig = {
           ...reply.data.goal,
@@ -7697,6 +7853,7 @@
       if (typeof data.followOutput === 'boolean') followOutput = data.followOutput;
       if (typeof data.mentionCore === 'boolean') mentionCore = data.mentionCore;
       if (typeof data.mentionPlugins === 'boolean') mentionPlugins = data.mentionPlugins;
+      readDelegationModels(data);
       // The goal loop's settings and, while one is running, the draft itself: its stage, the
       // text OpenRouter has streamed so far, and — once it is `ready` — the message to type.
       // Nothing is typed here; maybeSendGoalReply below owns that, after the pull has
@@ -8956,7 +9113,7 @@
       return;
     }
     if (!await authorized()) return;
-    if (!clear() || !CLF_DOM.insertPrompt(reply.data.reply)) return inUse();
+    if (!clear() || !CLF_DOM.insertPrompt(withDelegation(reply.data.reply))) return inUse();
     const lease = CLF_DOM.captureComposerDraft(CLF_DOM.composerText(), onPage);
     let attempted = false;
     try {
@@ -9035,7 +9192,7 @@
       setGoalPhase('requesting', objectiveError);
       return;
     }
-    const opening = reply.data && typeof reply.data.reply === 'string' ? reply.data.reply : '';
+    const opening = reply.data && typeof reply.data.reply === 'string' && reply.data.reply ? withDelegation(reply.data.reply) : '';
     if (reply.data && typeof reply.data.model === 'string') goalConfig.model = reply.data.model;
     if (!opening) {
       setGoalPhase('requesting', t('content_goal_opening_empty', 'the model wrote nothing to open with'));
@@ -9083,8 +9240,10 @@
     // view does not carry because they are this tab's rather than the app's. The draft is
     // deliberately absent — the textarea already holds it, and Save is kept in step by the
     // input listener, so typing a goal repaints nothing.
+    // The folder is left out for the same reason as the goal draft: its box already holds it.
     const painted = JSON.stringify([view, menuBusy, objectiveBusy, objectiveError,
-      goalConfig?.proLoopDelivery, goalConfig?.afterTurn]);
+      goalConfig?.proLoopDelivery, goalConfig?.afterTurn, delegationModels, delegationChats[delegationChat()] === true,
+      { ...delegationPrefs, folder: '' }]);
     // Unchanged, so the sheet on screen is already the right sheet. Only its position is
     // still worth re-deciding: the composer it hangs off moves as ChatGPT grows it.
     if (painted === menuPainted && root.firstChild) return void placeMenu(root, control.button);
@@ -9164,6 +9323,7 @@
     // pointed at. Outside the loop, because above a New Chat there is no slider to hang it
     // off and it is then the only thing in the sheet that can start anything.
     root.append(buildObjective(view.objective));
+    if (goalConfig?.blocked !== 'worker') root.append(buildDelegation());
 
     const act = document.createElement('button');
     act.type = 'button';
@@ -9198,6 +9358,96 @@
       // position taken above has to be the last word on where this box is looking.
       if (scrolled > 0) box.scrollTop = scrolled;
     }
+  }
+
+  /** Hand the next message, or the whole Goal or Loop, to Codex: which model, how hard, what it may touch. */
+  function buildDelegation() {
+    const box = document.createElement('div');
+    box.className = 'clf-menu-delegate';
+    box.dataset.clfRow = 'delegation';
+    const available = delegationModels !== null;
+    const on = delegationArmed();
+    const row = (key, label, note, checked, change) => {
+      const line = document.createElement('button');
+      line.type = 'button';
+      line.className = 'clf-menu-row';
+      line.dataset.clfDelegate = key;
+      line.setAttribute('role', 'switch');
+      line.setAttribute('aria-checked', String(checked));
+      line.disabled = !available;
+      const words = document.createElement('span');
+      words.className = 'clf-menu-label';
+      const name = document.createElement('span');
+      name.className = 'clf-menu-name';
+      name.textContent = label;
+      words.append(name);
+      if (note) {
+        const under = document.createElement('span');
+        under.className = 'clf-menu-note';
+        under.textContent = note;
+        words.append(under);
+      }
+      const track = buildSwitch();
+      track.dataset.clfOn = checked ? '1' : '0';
+      line.append(words, track);
+      line.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        change(!checked);
+        saveDelegation();
+      });
+      return line;
+    };
+    box.append(row('on', t('content_delegate', 'Delegate to Codex'), available
+      ? t('content_delegate_note', 'Next message only, or the whole Goal or Loop')
+      : t('content_delegate_missing', 'Add and enable the Deleguer plugin in the app first'), on, value => {
+      const key = delegationChat();
+      if (value) delegationChats[key] = true;
+      else delete delegationChats[key];
+    }));
+    if (!on) return box;
+
+    const field = (label, input) => {
+      const line = document.createElement('label');
+      line.className = 'clf-menu-field';
+      const name = document.createElement('span');
+      name.textContent = label;
+      line.append(name, input);
+      return line;
+    };
+    const select = (key, options, value) => {
+      const list = document.createElement('select');
+      list.dataset.clfDelegate = key;
+      for (const [id, label] of options) {
+        const option = document.createElement('option');
+        option.value = id;
+        option.textContent = label;
+        list.append(option);
+      }
+      list.value = value;
+      list.addEventListener('change', () => { delegationPrefs = { ...delegationPrefs, [key]: list.value }; saveDelegation(); });
+      return list;
+    };
+    const choice = delegationChoice();
+    const modelName = id => id.replace(/^gpt-/, 'GPT-').replace(/-([a-z])/g, (_, letter) => ` ${letter.toUpperCase()}`);
+    const folder = document.createElement('input');
+    folder.type = 'text';
+    folder.dataset.clfDelegate = 'folder';
+    folder.placeholder = '~/Documents/…';
+    folder.value = delegationPrefs.folder;
+    folder.addEventListener('input', () => { delegationPrefs = { ...delegationPrefs, folder: folder.value }; });
+    folder.addEventListener('change', () => saveDelegation());
+    box.append(
+      field(t('content_delegate_model', 'Model'), select('model', delegationModels.map(entry => [entry.id, modelName(entry.id)]), choice.model.id)),
+      field(t('content_delegate_effort', 'Effort'), select('effort', choice.model.efforts.map(effort => [effort, effort]), choice.effort)),
+      field(t('content_delegate_folder', 'Folder (optional)'), folder),
+      row('write', t('content_delegate_write', 'Allow file changes'), '', delegationPrefs.write,
+        write => { delegationPrefs = { ...delegationPrefs, write }; }),
+      row('draft', t('content_delegate_draft', 'Write the mission in a temporary chat'),
+        t('content_delegate_draft_note', 'Turns your message into a full brief first. Goal already does this.'), delegationPrefs.draft,
+        draft => { delegationPrefs = { ...delegationPrefs, draft }; })
+    );
+    return box;
   }
 
   /**
@@ -9430,7 +9680,9 @@
     const left = Math.max(8, Math.min(at.right - width, window.innerWidth - width - 8));
     const above = at.top - height - 10;
     root.style.left = `${Math.round(left)}px`;
-    root.style.top = `${Math.round(above < 8 ? at.bottom + 10 : above)}px`;
+    // Taller than either side of a centred composer: kept whole on screen, over the composer.
+    const below = Math.min(at.bottom + 10, window.innerHeight - height - 8);
+    root.style.top = `${Math.round(above < 8 ? Math.max(8, below) : above)}px`;
   }
 
   /**
@@ -9483,6 +9735,7 @@
     // Never disabled any more: it opens a sheet, and a sheet that explains why compaction is
     // unavailable is exactly what somebody clicking a dead button wanted to be told.
     control.button.disabled = false;
+    setData(control.button, 'clfDelegating', delegationArmed() ? '1' : '0');
     setAttr(control.button, 'aria-label', t('content_settings_aria', 'Chat On Steroids settings'));
     setAttr(control.button, 'aria-haspopup', 'dialog');
     if (!control.button.hasAttribute('aria-expanded')) control.button.setAttribute('aria-expanded', 'false');
@@ -10036,7 +10289,8 @@
       // and would immediately put the same terminal card back. Remember this exact Goal turn;
       // the next turn has a different key and is shown normally.
       if (!stagePanel || stagePanel.root !== root || !stagePanel.dismissKey) return;
-      dismissedGoalStage = stagePanel.dismissKey;
+      if (delegationPhase === 'failed') delegationPhase = '';
+      else dismissedGoalStage = stagePanel.dismissKey;
       removeStagePanel();
     });
     head.append(title, detail, close);
@@ -10131,11 +10385,16 @@
     // message is being written right now, and there is no conversation to key it to because
     // sending that message is what creates one.
     const opening = composerChat().state === 'new' && Boolean(pendingObjective);
-    if (!opening && (!conversationId || CLF_DOM.conversationId() !== conversationId)) {
+    if (!opening && !delegationPhase && (!conversationId || CLF_DOM.conversationId() !== conversationId)) {
       removeStagePanel();
       return;
     }
-    const view = stageView({
+    const view = delegationPhase ? {
+      stage: delegationPhase === 'failed' ? t('content_delegate_failed', 'The mission was not sent')
+        : delegationPhase === 'drafting' ? t('content_delegate_drafting', 'Writing the mission in a temporary chat')
+          : t('content_delegate_sending', 'Sending the mission'),
+      detail: delegationError, body: '', kind: delegationPhase === 'failed' ? 'goal-error' : 'goal', steps: [], at: 0, done: false
+    } : stageView({
       job, progress: operationProgress, changedAt: lastChangeAt,
       summary: compactionSummaryProgress(),
       generating: generating && CLF_DOM.generating(),
@@ -11885,7 +12144,7 @@
       // loop stopped for no reason. A refusal here is a composer that cannot be written to at
       // all; keep the draft and try again on the next pull, until the window runs out — at
       // which point the message is dropped rather than queued forever.
-      if (!CLF_DOM.insertPrompt(draft.reply, 'append')) {
+      if (!CLF_DOM.insertPrompt(withDelegation(draft.reply), 'append')) {
         if (Date.now() - goalTypingSince < GOAL_TYPING_WINDOW_MS) return;
         goalDraft = null;
         setGoalPhase(
@@ -13523,6 +13782,12 @@
         SHOW_TIMES = changes[SHOW_TIMES_KEY].newValue === true;
         changed = true;
       }
+      // This page's own saves come back late, over whatever was typed or switched since.
+      if (changes[DELEGATION_KEY] && changes[DELEGATION_KEY].newValue?.by !== RUN_ID) {
+        readDelegation(changes[DELEGATION_KEY].newValue);
+        menuPainted = '';
+        renderControl();
+      }
       if (!changed) return;
       renderPreferenceReady = true;
       paint();
@@ -14420,6 +14685,10 @@
       if (!input) return false;
       if (!onTarget()) { noteWithdraw(offTarget()); return false; }
       withdrawableRecoveryDraft = Boolean(input.recovery) && !(input.images || []).length && !(input.attachments || []).length;
+      // A person's message or a Goal step; never a helper, a worker or the app's own continue.
+      if (input.purpose !== 'decision' && input.purpose !== 'rotation' && !input.recovery && !agent && !message.directTurn &&
+          input.lifetime !== 'temporary-planner') input.text = withDelegation(input.text);
+      delegationRun = Boolean(input.finishOwner) || input.automation === 'goal' || input.automation === 'loop';
       // A chat ChatGPT deleted fails every check after it (its tab moves home); say why instead.
       const fail = async (error, detail) => {
         const why = target && deletedConversations.has(target.toLowerCase()) ? CONVERSATION_DELETED : error;
@@ -14453,11 +14722,13 @@
         'content_delivery_signed_out',
         'ChatGPT is not signed in in this browser. Sign in to ChatGPT there, then send again.'
       ));
-      const ownResidue = sendText(CLF_DOM.composerText(composer)) === sendText(input.text);
+      const undelegated = value => sendText(String(value || '').replace(DELEGATION_NOTE, ''));
+      const ownResidue = undelegated(CLF_DOM.composerText(composer)) === undelegated(input.text);
       // ChatGPT can keep inserted text with its Markdown escaped; either form is the same leftover.
       const ownLeftover = () => {
         const shown = CLF_DOM.composerText() || '';
-        return ownUnsent.includes(sendText(shown)) || ownUnsent.includes(sendText(unescapeMarkdown(shown)));
+        if (DELEGATION_NOTE.test(shown) && undelegated(shown) === undelegated(input.text)) return true;
+        return ownUnsent.includes(undelegated(shown)) || ownUnsent.includes(undelegated(unescapeMarkdown(shown)));
       };
       const leftover = !ownResidue && ownLeftover();
       const draftText = !ownsFreshPage() && CLF_DOM.composerText(composer).trim() && !ownResidue && !leftover;
@@ -14669,13 +14940,9 @@
       // A person's message asking for a picture goes out without the mention (the app decides:
       // ChatGPT switches its own image tool off for a message that mentions an app).
       input.purpose === 'decision' || (input.coreMention === false && !input.recovery && !agent) ? null
-        : input.recovery || agent ? currentCoreMention()
-          // Plugins replaces Core only on ordinary prompts, and only this computer's own Plugins app;
-          // when that app is not found the message keeps Core rather than going out with no app.
-          // `automation` is 'off' on every ordinary message; only Goal and Loop sends are automated.
-          : mentionPlugins && !input.finishOwner && input.automation !== 'goal' && input.automation !== 'loop' && input.purpose !== 'rotation'
-            ? currentPluginsMention() ?? (mentionCore ? currentCoreMention() : null)
-            : mentionCore ? currentCoreMention() : null,
+        : agent ? currentCoreMention()
+          // Only this computer's own Plugins app ever joins; without it the message keeps Core alone.
+          : chatMentions(input.recovery || mentionCore ? currentCoreMention() : null),
       since => sentRequestSince(since, forEpoch), intoTurn, null, checkPickerBeforeClick);
       // #744: one retry when the editor was replaced before anything asked to send it.
       if (!(await nativeSend()) &&
@@ -14789,6 +15056,7 @@
       noteWithdraw('page-error');
       throw error;
     } finally {
+      delegationRun = false;
       if (claimedSilence && !sendAttempted) {
         await ask({ type: 'desktop_input', id: claimedSilence.id, owner: claimedSilence.owner, fail: true,
           error: 'After-turn pickup was withdrawn before Send.', detail: withdrawReason ?? undefined }).catch(() => undefined);

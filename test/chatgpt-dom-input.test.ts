@@ -23,7 +23,7 @@ interface DomApi {
   stopGeneration(current: () => boolean): boolean;
   inspectModelSettings(current?: () => boolean, failure?: (reason: string, skippedVersions?: string[]) => void, cleanupCurrent?: () => boolean): Promise<Array<{id: string; label: string; efforts: string[]}> | null>;
   send(options?: { acceptanceTimeoutMs?: number; stillCurrent?: () => boolean; beforeSend?: () => Promise<boolean>;
-    mention?: { path: string; name: string } | null; explain?: (why: string) => void }): Promise<boolean>;
+    mention?: { path: string; name: string } | Array<{ path: string; name: string }> | null; explain?: (why: string) => void }): Promise<boolean>;
   selectModelSettings(model: string | null, effort: string | null, current?: () => boolean): Promise<boolean>;
   uploadImages(images: Array<{ name: string; dataUrl: string }>, current?: () => boolean, draft?: ReturnType<DomApi['captureComposerDraft']>, files?: File[], onFailure?: (reason: string) => void): Promise<boolean>;
   messages(): Array<{ id: string; role: 'user' | 'assistant'; text: string; turnId: string | null }>;
@@ -1278,6 +1278,17 @@ describe('Core app mention on app-owned sends (#861)', () => {
     expect(chips).toHaveLength(1);
     expect(chips[0]?.getAttribute('app-mention-path')).toBe(plugins.path);
     expect(chips[0]?.getAttribute('data-prompt-link-label')).toBe('$chat-on-steroids-plugins-windows');
+  });
+  it('adds Core and Plugins together, in order, before Send', async () => {
+    const plugins = { path: 'app://asdk_app_plugins123', name: 'Chat On Steroids Plugins' };
+    let paths: Array<string | null> = [];
+    button.addEventListener('click', () => {
+      paths = [...box.querySelectorAll('[app-mention-path]')].map(node => node.getAttribute('app-mention-path'));
+      user('Exact app prompt');
+      box.replaceChildren();
+    });
+    expect(await sendMention({ mention: [mention, plugins] })).toBe(true);
+    expect(paths).toEqual([mention.path, plugins.path]);
   });
   // ChatGPT's editor drops the inserted element on a microtask and draws its own token one
   // task later; only that token is part of what Send submits.

@@ -5460,7 +5460,8 @@ const HANDLERS = {
     const result = await call('/goal/open', {
       method: 'POST',
       timeoutMs: MODEL_REQUEST_TIMEOUT_MS,
-      body: JSON.stringify({ text: String(message.text || ''), ...goalMode(message) })
+      body: JSON.stringify({ text: String(message.text || ''), ...goalMode(message),
+        ...(message.delegation === true ? { delegation: true, context: String(message.context || '') } : {}) })
     });
     return ownsDocument(source) ? result : { ok: false, error: 'stale_document' };
   },

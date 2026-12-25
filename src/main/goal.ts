@@ -2683,6 +2683,44 @@ export async function draftTaskPlan(prompt: string, backend: 'api' | 'chatgpt', 
   return stages.map(stage => (stage as string).trim());
 }
 
+/**
+ * Turns a person's message into the mission Codex receives (the gear's "write the mission" option).
+ * A temporary chat writes it: text alone, so ChatGPT Instant does this without touching the work quota.
+ */
+export async function draftDelegatedMission(request: string, context: string, maxMs: number): Promise<{ reply: string } | { error: string }> {
+  const started = Date.now();
+  const first = await writeDelegatedMission(request, context, maxMs);
+  // Goal's page loop asks again after a passing failure; a person's message has only this request.
+  const left = maxMs - (Date.now() - started);
+  return 'error' in first && retryableGoalFailure(first.error) && left > 60_000 ? writeDelegatedMission(request, context, left) : first;
+}
+
+async function writeDelegatedMission(request: string, context: string, maxMs: number): Promise<{ reply: string } | { error: string }> {
+  const backend = goalBackendFor('goal');
+  // The offline backend has no model to write with; the person's words are the mission.
+  if (backend === 'templates') return { reply: request.trim() };
+  const settings = getConfig().goal;
+  const endpoint = goalEndpoint();
+  const helper = backend === 'chatgpt' ? goalHelperSelection() : null;
+  try {
+    const result = await requestGoalDecision({ backend, endpoint, reasoning: settings.reasoning, lifetime: 'temporary-planner',
+      key: backend === 'api' ? await goalProviderKey(endpoint.kind) ?? '' : '', model: settings.model, mode: 'goal', helper,
+      system: ['You write the mission a coding agent (Codex) will carry out on the user\'s computer. You are not the executor. ' +
+        'The agent sees only your text, never this conversation. Write in the user\'s language: the goal; the context it needs, with every ' +
+        'exact path, name, value and constraint already given; what is out of scope; the done criteria; the checks to run; what to report back. ' +
+        'Keep every requirement of the user. Invent nothing: where something is unknown, tell the agent to find it out. ' +
+        'Be complete but short: no general advice, no steps the agent can choose itself. Always answer with action "continue" and the mission as the reply.'],
+      messages: [...(context.trim() ? [{ role: 'user' as const, content: `Earlier in this chat:\n${context.trim()}` }] : []),
+        { role: 'user' as const, content: `Request to turn into a mission:\n${request.trim()}` }],
+      trailer: 'Write the mission now. Do not carry it out.',
+      signal: AbortSignal.timeout(Math.min(goalRequestTimeoutMs(backend, helper ?? undefined), maxMs)) });
+    if (result.action === 'continue' && result.reply.trim()) return { reply: result.reply.trim() };
+    return { error: 'error' in result ? result.error : 'nothing_to_open_with' };
+  } catch (error) {
+    return { error: `request_failed: ${(error as Error).message}` };
+  }
+}
+
 export async function draftOpeningMessage(
   objective: string,
   named: GoalMode | null = null,

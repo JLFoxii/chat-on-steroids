@@ -1339,5 +1339,44 @@
   },
   "content_instant_only_unconfirmed": {
     "message": "Impossible de sélectionner GPT-6.2 Instantané, rien n’a été envoyé"
+  },
+  "content_delegate": {
+    "message": "Déléguer à Codex"
+  },
+  "content_delegate_note": {
+    "message": "Prochain message seulement, ou tout le Goal ou Loop"
+  },
+  "content_delegate_missing": {
+    "message": "Ajoutez et activez d’abord le plugin Deleguer dans l’app"
+  },
+  "content_delegate_model": {
+    "message": "Modèle"
+  },
+  "content_delegate_effort": {
+    "message": "Effort"
+  },
+  "content_delegate_folder": {
+    "message": "Dossier (facultatif)"
+  },
+  "content_delegate_write": {
+    "message": "Autoriser la modification des fichiers"
+  },
+  "content_delegate_draft": {
+    "message": "Faire rédiger la mission par un chat temporaire"
+  },
+  "content_delegate_draft_note": {
+    "message": "Transforme d’abord votre message en consigne complète. Goal le fait déjà."
+  },
+  "content_delegate_drafting": {
+    "message": "Rédaction de la mission dans un chat temporaire"
+  },
+  "content_delegate_sending": {
+    "message": "Envoi de la mission"
+  },
+  "content_delegate_failed": {
+    "message": "La mission n’a pas été envoyée"
+  },
+  "content_delegate_changed": {
+    "message": "le message a changé pendant la rédaction de la mission"
   }
 }

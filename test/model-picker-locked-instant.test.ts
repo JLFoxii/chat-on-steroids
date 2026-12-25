@@ -110,6 +110,30 @@ it('sends an Instant-only build to the forced fallback whatever model was asked 
   }
 });
 
+it('asks an Instant-only page again when ChatGPT applies the choice after its picker closed', async () => {
+  const f = lockedFixture('gpt-6-2', 'none'), doc = page.window.document;
+  Object.assign(page.window, { COS_INSTANT_ONLY: true });
+  let drifted = false;
+  doc.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || drifted) return;
+    drifted = true;
+    f.selections[0]!.modelSlug = 'gpt-6-astra';
+    page.window.setTimeout(() => { f.selections[0]!.modelSlug = 'gpt-6-2'; }, 100);
+  });
+  f.trigger.dispatchEvent(new page.window.KeyboardEvent('keydown', { key: 'Enter' }));
+  expect(await f.api.selectModelSettings(null, null)).toBe(true);
+  expect(drifted).toBe(true);
+});
+
+// A temporary chat, live 2026-12-25: the button shows Instant, its attribute the saved Medium.
+it.each([['Instantané', true], ['Moyen', false]] as const)('lets the words on the button settle GPT-6.2 Instant in an Instant-only build: %s', async (words, confirmed) => {
+  const f = lockedFixture('gpt-6-2', 'medium');
+  Object.assign(page.window, { COS_INSTANT_ONLY: true });
+  f.trigger.textContent = words;
+  expect(await f.api.selectModelSettings(null, null)).toBe(confirmed);
+  if (!confirmed) expect(f.api.modelSelectionFailure()).toContain('its button says medium for gpt-6-2');
+});
+
 // The safeguards stay: only this exact fallback lane is excused from the native value.
 it('still refuses an ordinary Instant lane whose native reasoning control says Medium', async () => {
   const f = lockedFixture('gpt-6-instant'), failures: string[] = [], reports: unknown[] = [];

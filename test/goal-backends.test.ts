@@ -677,6 +677,18 @@ describe('Goal decision backends', () => {
     expect(await goal.draftOpeningMessage('Finish this', 'goal')).toMatchObject({ error: expect.any(String) });
     expect(fetch).not.toHaveBeenCalled();
   });
+  it('has a temporary chat write the mission of a delegated message, asking again after a passing failure', async () => {
+    await saveConfig({ ...defaultConfig(), goal: { ...defaultConfig().goal, backend: 'chatgpt' } });
+    browser.request.mockClear();
+    browser.request.mockRejectedValueOnce(new Error('goal_browser_send_failed')).mockResolvedValueOnce('{"action":"continue","reply":"Full mission"}');
+    expect(await goal.draftDelegatedMission('Fix it', 'user: the parser in ~/app', 180_000)).toEqual({ reply: 'Full mission' });
+    expect(browser.request).toHaveBeenCalledTimes(2);
+    expect(browser.request.mock.calls[1]?.[0]).toContain('the parser in ~/app');
+    // Too little of the page's request is left for a second chat.
+    browser.request.mockRejectedValueOnce(new Error('goal_browser_send_failed'));
+    expect(await goal.draftDelegatedMission('Fix it', '', 30_000)).toMatchObject({ error: expect.any(String) });
+    expect(browser.request).toHaveBeenCalledTimes(3);
+  });
   // The page's own request for an opening message gives up after 190 s (MODEL_REQUEST_TIMEOUT_MS in
   // the extension), so a longer helper deadline (#2033) must not apply there: the page would show
   // its own timeout while the app kept waiting on an answer nobody could receive.

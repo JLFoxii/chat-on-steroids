@@ -1237,5 +1237,44 @@
   },
   "content_instant_only_unconfirmed": {
     "message": "GPT-6.2 Instant could not be selected, so nothing was sent"
+  },
+  "content_delegate": {
+    "message": "Codex에 위임"
+  },
+  "content_delegate_note": {
+    "message": "다음 메시지만 또는 Goal/Loop 전체"
+  },
+  "content_delegate_missing": {
+    "message": "먼저 앱에서 Deleguer 플러그인을 추가하고 켜세요"
+  },
+  "content_delegate_model": {
+    "message": "모델"
+  },
+  "content_delegate_effort": {
+    "message": "추론 수준"
+  },
+  "content_delegate_folder": {
+    "message": "폴더(선택 사항)"
+  },
+  "content_delegate_write": {
+    "message": "파일 변경 허용"
+  },
+  "content_delegate_draft": {
+    "message": "임시 채팅에서 작업 지시 작성"
+  },
+  "content_delegate_draft_note": {
+    "message": "먼저 메시지를 완전한 지시문으로 만듭니다. Goal은 이미 그렇게 합니다."
+  },
+  "content_delegate_drafting": {
+    "message": "임시 채팅에서 작업 지시 작성 중"
+  },
+  "content_delegate_sending": {
+    "message": "작업 지시 보내는 중"
+  },
+  "content_delegate_failed": {
+    "message": "작업 지시를 보내지 못했습니다"
+  },
+  "content_delegate_changed": {
+    "message": "작업 지시를 작성하는 동안 메시지가 변경되었습니다"
   }
 }

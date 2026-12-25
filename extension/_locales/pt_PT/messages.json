@@ -1339,5 +1339,44 @@
   },
   "content_instant_only_unconfirmed": {
     "message": "GPT-6.2 Instant could not be selected, so nothing was sent"
+  },
+  "content_delegate": {
+    "message": "Delegar no Codex"
+  },
+  "content_delegate_note": {
+    "message": "Só a próxima mensagem, ou todo o Goal ou Loop"
+  },
+  "content_delegate_missing": {
+    "message": "Primeiro adicione e ative o plugin Deleguer na aplicação"
+  },
+  "content_delegate_model": {
+    "message": "Modelo"
+  },
+  "content_delegate_effort": {
+    "message": "Esforço"
+  },
+  "content_delegate_folder": {
+    "message": "Pasta (opcional)"
+  },
+  "content_delegate_write": {
+    "message": "Permitir alterações a ficheiros"
+  },
+  "content_delegate_draft": {
+    "message": "Escrever a missão num chat temporário"
+  },
+  "content_delegate_draft_note": {
+    "message": "Primeiro transforma a sua mensagem numa instrução completa. O Goal já o faz."
+  },
+  "content_delegate_drafting": {
+    "message": "A escrever a missão num chat temporário"
+  },
+  "content_delegate_sending": {
+    "message": "A enviar a missão"
+  },
+  "content_delegate_failed": {
+    "message": "A missão não foi enviada"
+  },
+  "content_delegate_changed": {
+    "message": "a mensagem mudou enquanto a missão era escrita"
   }
 }

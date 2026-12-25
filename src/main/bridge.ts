@@ -83,6 +83,8 @@ import { BROWSER_BRIDGE_AUTO_PORTS } from '../shared/browser-bridge.js';
 import { bridgePortSelection } from './bridge-ports.js';
 import { isNewer, type Config } from '../shared/types.js';
 import type { PluginSurface } from '../shared/plugin-refresh.js';
+import { withoutDelegationNote } from '../shared/delegation.js';
+import { delegationModels } from './delegation.js';
 import { getSecret, secureStorageStatus, setSecret } from './secrets.js';
 import {
   acceptGoalReplyNow,
@@ -95,6 +97,7 @@ import {
   applyGoalSwitch,
   beginGoalDraft,
   discardPreparedGoalDraft,
+  draftDelegatedMission,
   draftOpeningMessage,
   REQUEST_TIMEOUT_MS,
   goalKeyPresent,
@@ -2296,7 +2299,7 @@ function parseObservations(input: unknown): ChatObservation[] {
     // Long final handoff-style answers are valid transcript content too. Keep this aligned
     // with the page-side assistant bound so the bridge does not silently become the next
     // truncation point after Fiber/content.js accepted the whole message.
-    if (typeof item['text'] === 'string') observation.text = item['text'].slice(0, 256_000);
+    if (typeof item['text'] === 'string') observation.text = (kind === 'user_message' ? withoutDelegationNote(item['text']) : item['text']).slice(0, 256_000);
     // The model the page's own send request named for this message: count proof for Usage.
     if (kind === 'user_message' && typeof item['model'] === 'string' && /^[a-z0-9][a-z0-9._-]{0,63}$/i.test(item['model'])) {
       observation.model = item['model'];
@@ -5125,6 +5128,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
         followOutput: getConfig().ui.followOutput !== false,
         mentionCore: getConfig().ui.mentionCore !== false,
         mentionPlugins: getConfig().ui.mentionPlugins === true,
+        delegation: delegationModels(),
         // This chat was opened by the app, so its first user message is not the user's —
         // it is the handoff brief or the worker bootstrap this app typed. The page uses
         // it to fold that message away. Read off the session record rather than remembered
@@ -5942,6 +5946,11 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
     const opening =
       body['mode'] === 'goal' || body['mode'] === 'loop' ? (body['mode'] as 'goal' | 'loop') : null;
     if (!(await goalKeyPresent(opening ?? goalModeFor()))) return goalJson(res, 409, { error: 'no_api_key' }, origin);
+    if (body['delegation'] === true) {
+      const context = typeof body['context'] === 'string' ? body['context'] : '';
+      const mission = await draftDelegatedMission(text, context, REQUEST_TIMEOUT_MS);
+      return goalJson(res, 'error' in mission ? 502 : 200, mission, origin);
+    }
     // The extension gives up on this request after 190 s; a slower helper (#2033) must not outlast it.
     const drafted = await draftOpeningMessage(text, opening, undefined, undefined, REQUEST_TIMEOUT_MS);
     if ('error' in drafted) return goalJson(res, 502, drafted, origin);
@@ -5975,6 +5984,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
         followOutput: getConfig().ui.followOutput !== false,
         mentionCore: getConfig().ui.mentionCore !== false,
         mentionPlugins: getConfig().ui.mentionPlugins === true,
+        delegation: delegationModels(),
         goal: {
           enabled: getConfig().goal.enabled,
           // The app-wide setting is nobody's own answer, by definition: it is what a chat that

@@ -32,6 +32,9 @@ function start({ tache, modele, effort = 'low', dossier, ecriture = false }) {
   if (!efforts.includes(effort)) throw new Error(`effort ${effort} non proposé par ${modele} : ${efforts.join(', ')}`);
   const cwd = path.resolve(homedir(), String(dossier ?? '.').replace(/^~(?=\/|$)/, homedir()));
   if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`dossier introuvable : ${cwd}`);
+  // Codex may write anywhere under its folder: the whole home folder is never what was meant.
+  if (ecriture === true && (cwd === homedir() || homedir().startsWith(`${cwd.replace(/\/$/, '')}/`)))
+    throw new Error('ecriture demande le dossier précis du projet dans "dossier"');
 
   const out = mkdtempSync(path.join(tmpdir(), 'deleguer-'));
   const answer = path.join(out, 'reponse.txt');

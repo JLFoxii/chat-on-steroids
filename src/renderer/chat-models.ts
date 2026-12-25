@@ -209,6 +209,11 @@ function paintPair(modelId: string, effortId: string, modelValue?: string, effor
     return;
   }
   nextModel = observed?.id ?? nextModel;
+  // The Instant-only build (extension/instant-only.js) offers this one lane, so there is nothing to
+  // choose: a default saved under its other name must not hold every new chat's Send.
+  const only = modelId === 'composerModel' && !composerContext?.automatic && catalog.models.length === 1 &&
+    /^gpt-(?:6-2|instant-fallback)$/.test(catalog.models[0]!.id) && catalog.models[0]!.efforts.join() === 'none' ? catalog.models[0]! : null;
+  if (only) { nextModel = only.id; nextEffort = 'none'; }
   if (models.length && !nextModel && !automaticModel && !(modelId === 'composerModel' && composerContext?.automatic)) {
     // A preference selects only a model/effort actually observed in this catalog.
     const preferred = models.find(item => /^gpt[ -]?6$/i.test(item.label) && item.efforts.includes('high'));

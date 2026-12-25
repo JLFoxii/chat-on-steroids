@@ -1237,5 +1237,44 @@
   },
   "content_instant_only_unconfirmed": {
     "message": "GPT-6.2 Instant could not be selected, so nothing was sent"
+  },
+  "content_delegate": {
+    "message": "委派给 Codex"
+  },
+  "content_delegate_note": {
+    "message": "仅下一条消息，或整个目标或循环"
+  },
+  "content_delegate_missing": {
+    "message": "请先在应用中添加并启用 Deleguer 插件"
+  },
+  "content_delegate_model": {
+    "message": "模型"
+  },
+  "content_delegate_effort": {
+    "message": "推理强度"
+  },
+  "content_delegate_folder": {
+    "message": "文件夹（可选）"
+  },
+  "content_delegate_write": {
+    "message": "允许修改文件"
+  },
+  "content_delegate_draft": {
+    "message": "在临时聊天中撰写任务"
+  },
+  "content_delegate_draft_note": {
+    "message": "先把你的消息写成完整的任务说明。目标已经这样做。"
+  },
+  "content_delegate_drafting": {
+    "message": "正在临时聊天中撰写任务"
+  },
+  "content_delegate_sending": {
+    "message": "正在发送任务"
+  },
+  "content_delegate_failed": {
+    "message": "任务未发送"
+  },
+  "content_delegate_changed": {
+    "message": "撰写任务时消息已更改"
   }
 }
