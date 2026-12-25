@@ -1355,12 +1355,6 @@
   "content_delegate_effort": {
     "message": "Esforço"
   },
-  "content_delegate_folder": {
-    "message": "Pasta (opcional)"
-  },
-  "content_delegate_write": {
-    "message": "Permitir alterações a ficheiros"
-  },
   "content_delegate_draft": {
     "message": "Escrever a missão num chat temporário"
   },

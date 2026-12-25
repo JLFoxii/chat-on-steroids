@@ -1253,12 +1253,6 @@
   "content_delegate_effort": {
     "message": "推理强度"
   },
-  "content_delegate_folder": {
-    "message": "文件夹（可选）"
-  },
-  "content_delegate_write": {
-    "message": "允许修改文件"
-  },
   "content_delegate_draft": {
     "message": "在临时聊天中撰写任务"
   },

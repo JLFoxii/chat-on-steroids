@@ -1355,12 +1355,6 @@
   "content_delegate_effort": {
     "message": "Esfuerzo"
   },
-  "content_delegate_folder": {
-    "message": "Carpeta (opcional)"
-  },
-  "content_delegate_write": {
-    "message": "Permitir cambios en archivos"
-  },
   "content_delegate_draft": {
     "message": "Redactar la misión en un chat temporal"
   },

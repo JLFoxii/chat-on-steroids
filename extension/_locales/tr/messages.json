@@ -1304,12 +1304,6 @@
   "content_delegate_effort": {
     "message": "Çaba"
   },
-  "content_delegate_folder": {
-    "message": "Klasör (isteğe bağlı)"
-  },
-  "content_delegate_write": {
-    "message": "Dosya değişikliklerine izin ver"
-  },
   "content_delegate_draft": {
     "message": "Görevi geçici bir sohbette yazdır"
   },

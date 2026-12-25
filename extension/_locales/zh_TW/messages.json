@@ -1253,12 +1253,6 @@
   "content_delegate_effort": {
     "message": "推理強度"
   },
-  "content_delegate_folder": {
-    "message": "資料夾（選填）"
-  },
-  "content_delegate_write": {
-    "message": "允許修改檔案"
-  },
   "content_delegate_draft": {
     "message": "在臨時聊天中撰寫任務"
   },

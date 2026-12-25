@@ -1253,12 +1253,6 @@
   "content_delegate_effort": {
     "message": "Mức suy luận"
   },
-  "content_delegate_folder": {
-    "message": "Thư mục (không bắt buộc)"
-  },
-  "content_delegate_write": {
-    "message": "Cho phép thay đổi tệp"
-  },
   "content_delegate_draft": {
     "message": "Soạn nhiệm vụ trong cuộc trò chuyện tạm thời"
   },

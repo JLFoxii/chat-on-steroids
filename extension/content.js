@@ -1100,7 +1100,7 @@
    */
   const DELEGATION_KEY = 'cosDelegation';
   const DELEGATION_NOTE = /\s*(?:\\?\[){2}COS\\?_DELEGATE(?:\\?\]){2}[\s\S]*$/;
-  let delegationPrefs = { model: '', effort: '', folder: '', write: false, draft: false };
+  let delegationPrefs = { model: '', effort: '', draft: false };
   /** Armed chats by conversation id; 'new' is the next chat that has none yet. */
   let delegationChats = {};
   /** What Codex offers, from the app; null while the plugin is missing or off. */
@@ -1113,7 +1113,7 @@
   function readDelegation(value) {
     const prefs = value?.prefs || {};
     const text = key => typeof prefs[key] === 'string' ? prefs[key] : '';
-    delegationPrefs = { model: text('model'), effort: text('effort'), folder: text('folder'), write: prefs.write === true, draft: prefs.draft === true };
+    delegationPrefs = { model: text('model'), effort: text('effort'), draft: prefs.draft === true };
     delegationChats = value?.chats && typeof value.chats === 'object' ? { ...value.chats } : {};
   }
   function saveDelegation() {
@@ -1142,11 +1142,9 @@
   function withDelegation(text, written = false) {
     if (!delegationArmed() || DELEGATION_NOTE.test(text)) return text;
     const { model, effort } = delegationChoice();
-    const folder = delegationPrefs.folder.trim();
     return `${text}\n\n[[COS_DELEGATE]] Codex does this work, you steer it. If no tool, file or web access is needed, just answer. ` +
-      `Otherwise make ONE call to the "deleguer" tool of Chat On Steroids Plugins for the whole job: modele="${model.id}", effort="${effort}", ` +
-      `ecriture=${delegationPrefs.write}, dossier=${folder ? JSON.stringify(folder) : 'the exact folder the job concerns'}. ` +
-      (written ? 'Pass the mission above unchanged as tache. '
+      `Otherwise make ONE call to the "deleguer" tool of Chat On Steroids Plugins for the whole job: modele="${model.id}", effort="${effort}". ` +
+      (written ? 'Pass the mission above unchanged as tache, without this note. '
         : 'Codex cannot see this chat: write tache as a complete brief (goal, context, exact paths, constraints, done criteria, checks). ') +
       'Do not do or repeat the work with other tools. While it answers "En cours", call resultat. ' +
       'Delegate again only if a done criterion failed. Then answer briefly in my language.';
@@ -9244,7 +9242,7 @@
     // The folder is left out for the same reason as the goal draft: its box already holds it.
     const painted = JSON.stringify([view, menuBusy, objectiveBusy, objectiveError,
       goalConfig?.proLoopDelivery, goalConfig?.afterTurn, delegationModels, delegationChats[delegationChat()] === true,
-      { ...delegationPrefs, folder: '' }]);
+      delegationPrefs]);
     // Unchanged, so the sheet on screen is already the right sheet. Only its position is
     // still worth re-deciding: the composer it hangs off moves as ChatGPT grows it.
     if (painted === menuPainted && root.firstChild) return void placeMenu(root, control.button);
@@ -9431,19 +9429,9 @@
     };
     const choice = delegationChoice();
     const modelName = id => id.replace(/^gpt-/, 'GPT-').replace(/-([a-z])/g, (_, letter) => ` ${letter.toUpperCase()}`);
-    const folder = document.createElement('input');
-    folder.type = 'text';
-    folder.dataset.clfDelegate = 'folder';
-    folder.placeholder = '~/Documents/…';
-    folder.value = delegationPrefs.folder;
-    folder.addEventListener('input', () => { delegationPrefs = { ...delegationPrefs, folder: folder.value }; });
-    folder.addEventListener('change', () => saveDelegation());
     box.append(
       field(t('content_delegate_model', 'Model'), select('model', delegationModels.map(entry => [entry.id, modelName(entry.id)]), choice.model.id)),
       field(t('content_delegate_effort', 'Effort'), select('effort', choice.model.efforts.map(effort => [effort, effort]), choice.effort)),
-      field(t('content_delegate_folder', 'Folder (optional)'), folder),
-      row('write', t('content_delegate_write', 'Allow file changes'), '', delegationPrefs.write,
-        write => { delegationPrefs = { ...delegationPrefs, write }; }),
       row('draft', t('content_delegate_draft', 'Write the mission in a temporary chat'),
         t('content_delegate_draft_note', 'Turns your message into a full brief first. Goal already does this.'), delegationPrefs.draft,
         draft => { delegationPrefs = { ...delegationPrefs, draft }; })

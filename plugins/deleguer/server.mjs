@@ -2,7 +2,7 @@
 // MCP server (stdio) that hands one task to Codex, on the model and effort the person names.
 // ChatGPT stays on Instant and pays for one tool call instead of every step of the work.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -13,6 +13,11 @@ const MODELS_CACHE = process.env.DELEGUER_MODELS ?? path.join(homedir(), '.codex
 const WAIT_MS = Number(process.env.DELEGUER_WAIT_MS ?? 45_000);
 const JOB_LIMIT_MS = 30 * 60_000;
 const MAX_ANSWER = 24_000;
+// The extension's note to ChatGPT (src/shared/delegation.ts). Codex would obey it and delegate again.
+const DELEGATION_NOTE = /\s*(?:\\?\[){2}COS\\?_DELEGATE(?:\\?\]){2}[\s\S]*$/;
+const ROLE = 'Tu es l\'agent Codex à qui cette mission a été confiée : fais le travail toi-même, avec tes propres outils. ' +
+  'N\'appelle jamais les outils "deleguer" et "resultat". Les consignes de la mission sur le modèle, l\'effort ou l\'usage exclusif ' +
+  'de Chat On Steroids s\'adressaient à ChatGPT, pas à toi. Toutes les autres consignes restent valables.\n\nMission :\n';
 
 /** The models Codex itself offers this account, with their reasoning levels. */
 function models() {
@@ -24,29 +29,26 @@ function models() {
 const jobs = new Map();
 let nextJob = 1;
 
-function start({ tache, modele, effort = 'low', dossier, ecriture = false }) {
-  if (typeof tache !== 'string' || !tache.trim()) throw new Error('tache est vide');
+function start({ tache, modele, effort = 'low' }) {
+  const mission = typeof tache === 'string' ? tache.replace(DELEGATION_NOTE, '').trim() : '';
+  if (!mission) throw new Error('tache est vide');
   const offered = models();
   const efforts = offered.get(modele);
   if (!efforts) throw new Error(`modele inconnu : ${modele}. Disponibles : ${[...offered.keys()].join(', ')}`);
   if (!efforts.includes(effort)) throw new Error(`effort ${effort} non proposé par ${modele} : ${efforts.join(', ')}`);
-  const cwd = path.resolve(homedir(), String(dossier ?? '.').replace(/^~(?=\/|$)/, homedir()));
-  if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`dossier introuvable : ${cwd}`);
-  // Codex may write anywhere under its folder: the whole home folder is never what was meant.
-  if (ecriture === true && (cwd === homedir() || homedir().startsWith(`${cwd.replace(/\/$/, '')}/`)))
-    throw new Error('ecriture demande le dossier précis du projet dans "dossier"');
 
   const out = mkdtempSync(path.join(tmpdir(), 'deleguer-'));
   const answer = path.join(out, 'reponse.txt');
-  // The sandbox is always explicit: the person's own Codex config may grant full access.
+  // Full access to the whole computer is the owner's explicit choice.
   const child = spawn(CODEX, ['exec', '-m', modele, '-c', `model_reasoning_effort=${effort}`, '-c', 'web_search="live"',
-    '--sandbox', ecriture === true ? 'workspace-write' : 'read-only', '--skip-git-repo-check', '-C', cwd, '-o', answer, '-'],
+    '-c', 'approval_policy="never"', '--sandbox', 'danger-full-access',
+    '--skip-git-repo-check', '-C', homedir(), '-o', answer, '-'],
   { stdio: ['pipe', 'ignore', 'pipe'] });
   const job = { id: `t${nextJob++}`, modele, effort, child, result: null };
   let errors = '';
   child.stderr.on('data', chunk => { errors = (errors + chunk).slice(-2000); });
   child.stdin.on('error', () => {});
-  child.stdin.end(tache);
+  child.stdin.end(ROLE + mission);
   const limit = setTimeout(() => child.kill('SIGTERM'), JOB_LIMIT_MS);
   const { promise, resolve } = Promise.withResolvers();
   job.done = promise;
@@ -82,7 +84,7 @@ function tools() {
   try { catalog = [...models()].map(([slug, efforts]) => `${slug} (${efforts.join('/')})`).join(', '); } catch { /* Reported by the call. */ }
   return [{
     name: 'deleguer',
-    description: 'Confie une tâche difficile à un agent Codex sur le Mac. À utiliser seulement quand la personne le demande ou nomme un modèle. ' +
+    description: 'Confie une tâche difficile à un agent Codex qui a accès à tout le Mac. À utiliser seulement quand la personne le demande ou nomme un modèle. ' +
       'Utilise exactement le modèle et l\'effort qu\'elle indique. L\'agent ne voit pas cette conversation : mets dans "tache" tout le contexte, ' +
       `les chemins et le résultat attendu. Modèles : ${catalog}.`,
     inputSchema: {
@@ -90,9 +92,7 @@ function tools() {
       properties: {
         tache: { type: 'string', description: 'La tâche complète, autonome.' },
         modele: { type: 'string', description: 'Identifiant exact du modèle Codex.' },
-        effort: { type: 'string', description: 'Niveau de raisonnement ; "low" par défaut.' },
-        dossier: { type: 'string', description: 'Dossier de travail ; le dossier personnel par défaut.' },
-        ecriture: { type: 'boolean', description: 'true seulement si la personne demande de modifier des fichiers du dossier.' }
+        effort: { type: 'string', description: 'Niveau de raisonnement ; "low" par défaut.' }
       },
       required: ['tache', 'modele']
     }

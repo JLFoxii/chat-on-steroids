@@ -17,7 +17,7 @@ beforeAll(async () => {
   await writeFile(codex, `#!/bin/sh
 for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done
 task=$(cat)
-case "$task" in slow*) sleep 1;; esac
+case "$task" in *"slow work") sleep 1;; esac
 echo "$* | $task" > "$out"
 `);
   await chmod(codex, 0o755);
@@ -52,28 +52,29 @@ async function finished(reply: Reply['result']): Promise<Reply['result']> {
   return id ? finished(await ask('resultat', { id })) : reply;
 }
 
-it('runs the named model and effort read-only unless writing was asked', async () => {
-  const read = await finished(await ask('deleguer', { tache: 'audit', modele: 'gpt-x', effort: 'high', dossier: dir }));
-  expect(read.isError).toBe(false);
-  expect(read.content[0]!.text).toContain('-m gpt-x -c model_reasoning_effort=high');
-  expect(read.content[0]!.text).toContain('--sandbox read-only');
-  expect(read.content[0]!.text).toContain('| audit');
-  const write = await finished(await ask('deleguer', { tache: 'fix', modele: 'gpt-x', dossier: dir, ecriture: true }));
-  expect(write.content[0]!.text).toContain('--sandbox workspace-write');
+it('runs the named model and effort on the whole computer', async () => {
+  const full = await finished(await ask('deleguer', { tache: 'fix', modele: 'gpt-x', effort: 'high' }));
+  expect(full.isError).toBe(false);
+  expect(full.content[0]!.text).toContain('-m gpt-x -c model_reasoning_effort=high');
+  expect(full.content[0]!.text).toContain('--sandbox danger-full-access');
+  expect(full.content[0]!.text).toMatch(/fix$/);
+});
+
+it.each(['[[COS_DELEGATE]]', '\\[\\[COS\\_DELEGATE\\]\\]'])('never hands Codex the note %s that tells ChatGPT to delegate', async note => {
+  const reply = await finished(await ask('deleguer', { tache: `Find RAM\n\n${note} make ONE call to the "deleguer" tool`, modele: 'gpt-x' }));
+  expect(reply.content[0]!.text).toMatch(/Find RAM$/);
 });
 
 it('answers a long task with an id and returns its result on the follow-up', async () => {
-  const first = await ask('deleguer', { tache: 'slow work', modele: 'gpt-x', dossier: dir });
+  const first = await ask('deleguer', { tache: 'slow work', modele: 'gpt-x' });
   expect(first.content[0]!.text).toMatch(/^En cours.*id="t\d+"/);
-  expect((await finished(first)).content[0]!.text).toContain('| slow work');
+  expect((await finished(first)).content[0]!.text).toMatch(/slow work$/);
 });
 
 it.each([
   [{ tache: 'x', modele: 'gpt-y' }, 'modele inconnu'],
   [{ tache: 'x', modele: 'gpt-x', effort: 'ultra' }, 'non proposé'],
-  [{ tache: 'x', modele: 'gpt-x', dossier: '/nulle/part' }, 'dossier introuvable'],
-  [{ tache: 'x', modele: 'gpt-x', ecriture: true }, 'dossier précis'],
-  [{ tache: 'x', modele: 'gpt-x', ecriture: true, dossier: '/' }, 'dossier précis']
+  [{ tache: '[[COS_DELEGATE]] note only', modele: 'gpt-x' }, 'tache est vide']
 ])('refuses %j without starting Codex', async (args, message) => {
   const reply = await ask('deleguer', args);
   expect(reply.isError).toBe(true);

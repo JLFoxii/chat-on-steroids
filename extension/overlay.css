@@ -1441,8 +1441,7 @@
   font-size: 13px;
 }
 
-.clf-menu-field select,
-.clf-menu-field input {
+.clf-menu-field select {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -1454,8 +1453,7 @@
   font: inherit;
 }
 
-.clf-menu-field select:focus-visible,
-.clf-menu-field input:focus-visible {
+.clf-menu-field select:focus-visible {
   outline: 2px solid var(--clf-app-accent);
   outline-offset: -1px;
 }

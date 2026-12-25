@@ -1253,12 +1253,6 @@
   "content_delegate_effort": {
     "message": "추론 수준"
   },
-  "content_delegate_folder": {
-    "message": "폴더(선택 사항)"
-  },
-  "content_delegate_write": {
-    "message": "파일 변경 허용"
-  },
   "content_delegate_draft": {
     "message": "임시 채팅에서 작업 지시 작성"
   },

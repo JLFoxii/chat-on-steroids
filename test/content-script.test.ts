@@ -28454,11 +28454,10 @@ describe('delegating a message to Codex from the gear', () => {
     const model = live!.document.querySelector('select[data-clf-delegate="model"]') as HTMLSelectElement;
     model.value = 'gpt-6-luna';
     model.dispatchEvent(new live!.window.Event('change', { bubbles: true }));
-    tick('write');
     await personSends('Fix the parser');
     expect(sends).toHaveLength(1);
     expect(sends[0]!.text).toMatch(/^Fix the parser/);
-    expect(sends[0]!.text).toContain('modele="gpt-6-luna", effort="low", ecriture=true');
+    expect(sends[0]!.text).toContain('modele="gpt-6-luna", effort="low"');
     expect(sends[0]!.mentions).toEqual([core.path, plugins.path]);
     expect(armed()).toBe('false');
   });

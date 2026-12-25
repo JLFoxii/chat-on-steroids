@@ -1304,12 +1304,6 @@
   "content_delegate_effort": {
     "message": "Effort"
   },
-  "content_delegate_folder": {
-    "message": "Folder (optional)"
-  },
-  "content_delegate_write": {
-    "message": "Allow file changes"
-  },
   "content_delegate_draft": {
     "message": "Write the mission in a temporary chat"
   },

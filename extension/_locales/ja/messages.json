@@ -1253,12 +1253,6 @@
   "content_delegate_effort": {
     "message": "推論レベル"
   },
-  "content_delegate_folder": {
-    "message": "フォルダー（任意）"
-  },
-  "content_delegate_write": {
-    "message": "ファイルの変更を許可"
-  },
   "content_delegate_draft": {
     "message": "一時チャットで依頼文を作成"
   },

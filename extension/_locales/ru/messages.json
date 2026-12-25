@@ -1406,12 +1406,6 @@
   "content_delegate_effort": {
     "message": "Усилие"
   },
-  "content_delegate_folder": {
-    "message": "Папка (необязательно)"
-  },
-  "content_delegate_write": {
-    "message": "Разрешить изменение файлов"
-  },
   "content_delegate_draft": {
     "message": "Составить задание во временном чате"
   },
