@@ -10,6 +10,7 @@ extension after updating the app**. If their bridge protocols are incompatible,
 the app refuses the extension and asks you to reload the matching copy.
 
 ## [Unreleased]
+- **New local plugin `deleguer`: hand a hard task to Codex from an Instant chat.** You name the Codex model and effort; the agent works in the folder you give, read-only unless you ask for changes. Add `plugins/deleguer/server.mjs` in Plugins as a custom executable run with Node, then refresh the Plugins app in ChatGPT.
 - **Goal and Loop messages are sent again when ChatGPT's model button stays busy.** The helper chat refused to send with "The composer changed; your draft was preserved" when ChatGPT kept its locked model button marked busy; it was taken for an upload still running.
 
 ## [2.1.61] — Compact & Resume back in Projects, queued messages that say why they wait, an optional usage chip, and a round of accessibility fixes
