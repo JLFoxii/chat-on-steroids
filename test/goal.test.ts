@@ -150,6 +150,19 @@ it('keeps a withdrawn synthetic reply revoked when the deletion write fails and 
   } finally { spy.mockRestore(); }
 });
 
+it('does not re-arm a reply that a later completed turn replaced', async () => {
+  const conversationId = 'superseded-reply';
+  const session = await createSession({ conversationId });
+  await goal.setGoalSwitchNow(conversationId, 'goal', true);
+  await appendEvent(session.id, { source: 'extension', time: 1000, kind: 'turn_end', turnId: 'g-old', outcome: 'completed' });
+  const eventSeq = (await readRecentEvents(session.id, 1))[0]!.seq;
+  await goal.acceptGoalReplyNow({ conversationId, sessionId: session.id, replyId: 'old-final', turnId: 'g-old', eventSeq, blocked: false });
+  await appendEvent(session.id, { source: 'extension', time: 2000, kind: 'turn_end', turnId: 'g-new', outcome: 'completed' });
+  await goal.setGoalReplyActiveNow(conversationId, false);
+  await goal.setGoalReplyActiveNow(conversationId, true);
+  expect(goal.goalPendingReplyFor(conversationId)).toBeNull();
+});
+
 it.each(['activity-cancel', 'ready-ack'] as const)('accepts the next quiet source after %s and rejects the old ACK', async cancellation => {
   const conversationId = `quiet-after-${cancellation}`;
   const session = await createSession({ conversationId });
