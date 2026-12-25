@@ -150,15 +150,15 @@ it('keeps a withdrawn synthetic reply revoked when the deletion write fails and 
   } finally { spy.mockRestore(); }
 });
 
-it('does not re-arm a reply that a later completed turn replaced', async () => {
-  const conversationId = 'superseded-reply';
+it.each(['still pending', 'switched off'])('retires a reply that a later completed turn replaced when Goal is turned on (%s)', async state => {
+  const conversationId = `superseded-reply-${state.replace(' ', '-')}`;
   const session = await createSession({ conversationId });
   await goal.setGoalSwitchNow(conversationId, 'goal', true);
   await appendEvent(session.id, { source: 'extension', time: 1000, kind: 'turn_end', turnId: 'g-old', outcome: 'completed' });
   const eventSeq = (await readRecentEvents(session.id, 1))[0]!.seq;
   await goal.acceptGoalReplyNow({ conversationId, sessionId: session.id, replyId: 'old-final', turnId: 'g-old', eventSeq, blocked: false });
   await appendEvent(session.id, { source: 'extension', time: 2000, kind: 'turn_end', turnId: 'g-new', outcome: 'completed' });
-  await goal.setGoalReplyActiveNow(conversationId, false);
+  if (state === 'switched off') await goal.setGoalReplyActiveNow(conversationId, false);
   await goal.setGoalReplyActiveNow(conversationId, true);
   expect(goal.goalPendingReplyFor(conversationId)).toBeNull();
 });

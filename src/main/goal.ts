@@ -1774,7 +1774,10 @@ export async function setGoalReplyActiveNow(conversationId: string, active: bool
     if (held?.silencePro && !loopAfterTurnFor(conversationId, stagedToken)) return false;
     // A later turn completed since this reply: it can never be confirmed as the finished answer
     // again, and re-arming it left the page on "answer settling" forever.
-    if (end?.kind === 'turn_end' && end.outcome === 'completed' && held && held.turnId !== end.turnId && held.eventSeq < end.seq) return false;
+    if (end?.kind === 'turn_end' && end.outcome === 'completed' && held && held.turnId !== end.turnId && held.eventSeq < end.seq) {
+      handleGoalReply(conversationId, held.turnId);
+      return false;
+    }
     if ((end?.kind === 'user_message' || end?.kind === 'turn_start') && (!held || held.eventSeq <= end.seq)) return false;
     // On enables future completion pickup while work is running; it does not
     // resurrect a prior answer's debt or bypass the failed-view listening window.
