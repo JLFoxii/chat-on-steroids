@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 const ports = vi.hoisted(() => ({ spawn: vi.fn(), exists: vi.fn() }));
 vi.mock('node:child_process', () => ({ spawnSync: ports.spawn }));
-vi.mock('node:fs', () => ({ existsSync: ports.exists }));
+vi.mock('node:fs', () => ({ existsSync: ports.exists, readFileSync: () => 'keychain-secret\n' }));
 // @ts-ignore Build scripts are intentionally plain ESM JavaScript.
 import seal from '../scripts/afterpack-macos-adhoc-seal.mjs';
 const context = { electronPlatformName: 'darwin', appOutDir: '/package', packager: { appInfo: { productFilename: 'Chat On Steroids' } } };
@@ -29,8 +29,16 @@ function successfulSpawn(command: string, args: string[]) {
 beforeEach(() => {
   vi.resetAllMocks();
   presentMediaKeys = new Set(mediaKeys);
-  ports.exists.mockReturnValue(true);
+  // Upstream's ad-hoc seal: this machine has no local signing keychain unless a test adds one.
+  ports.exists.mockImplementation((file: string) => !file.includes('cos-perso-signing'));
   ports.spawn.mockImplementation(successfulSpawn);
+});
+it('signs with the local certificate, unlocking its keychain first, when the keychain exists', async () => {
+  ports.exists.mockReturnValue(true);
+  await seal(context);
+  const calls = ports.spawn.mock.calls.filter(call => call[0] === 'security' || call[0] === 'codesign');
+  expect(calls[0]![1].slice(0, 3)).toEqual(['unlock-keychain', '-p', 'keychain-secret']);
+  expect(calls[1]![1].slice(0, 4)).toEqual(['--force', '--deep', '--sign', 'CoS Perso Local Build']);
 });
 it.each(['win32', 'linux'])('does not run macOS signing on %s', async platform => {
   await seal({ ...context, electronPlatformName: platform });
@@ -80,7 +88,7 @@ it('fails packaging when verification fails or signing has no resource envelope'
 
   vi.clearAllMocks();
   presentMediaKeys = new Set(mediaKeys);
-  ports.exists.mockReturnValueOnce(true).mockReturnValueOnce(false);
+  ports.exists.mockImplementation((file: string) => !file.includes('cos-perso-signing') && !file.endsWith('CodeResources'));
   ports.spawn.mockImplementation(successfulSpawn);
   await expect(seal(context)).rejects.toThrow('no bundle CodeResources');
 });

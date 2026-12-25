@@ -32,7 +32,8 @@
  * verifying would leave the same hole one layer along, so a failed verify fails the build.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { assertNoTrustBearingMacCodeSignature } from './macos-audit-utils.mjs';
 
@@ -41,6 +42,12 @@ const UNUSED_MEDIA_PRIVACY_KEYS = [
   'NSMicrophoneUsageDescription',
   'NSAudioCaptureUsageDescription'
 ];
+
+// This fork: a certificate kept in this Mac's keychain. It gives every build the same designated
+// requirement, so macOS keeps the privacy grants across rebuilds. Without it the seal stays ad-hoc.
+const LOCAL_IDENTITY = 'CoS Perso Local Build';
+// Its own keychain, unlocked with the password generated beside it, so no dialog ever asks for one.
+const LOCAL_KEYCHAIN_DIR = path.join(homedir(), '.local/share/cos-perso-signing');
 
 /** Runs a command and returns its combined output, throwing with that output on failure. */
 function run(command, args) {
@@ -78,7 +85,10 @@ export default async function sealMacOsBundle(context) {
   // bundle would leave the same self-contradiction one level down. Apple discourages --deep for
   // *distribution* signing, where each nested component wants its own identity and entitlements;
   // for a uniform ad-hoc seal with no entitlements there is nothing to distinguish.
-  run('codesign', ['--force', '--deep', '--sign', '-', app]);
+  const keychain = path.join(LOCAL_KEYCHAIN_DIR, 'build.keychain-db');
+  const local = existsSync(keychain);
+  if (local) run('security', ['unlock-keychain', '-p', readFileSync(path.join(LOCAL_KEYCHAIN_DIR, 'password'), 'utf8').trim(), keychain]);
+  run('codesign', ['--force', '--deep', '--sign', local ? LOCAL_IDENTITY : '-', app]);
 
   // The check the two broken releases did not have. --strict so a seal that merely exists is not
   // mistaken for a seal that is coherent, and --deep so a nested framework cannot be the one
@@ -91,7 +101,7 @@ export default async function sealMacOsBundle(context) {
   // would be a policy change smuggled in as a build step.
   // codesign displays these details on stderr even on success. Use the same
   // stdout+stderr policy as the standalone bundle audit, including TeamIdentifier.
-  assertNoTrustBearingMacCodeSignature(app, shown, existsSync(path.join(app, 'Contents', '_CodeSignature', 'CodeResources')));
+  if (!local) assertNoTrustBearingMacCodeSignature(app, shown, existsSync(path.join(app, 'Contents', '_CodeSignature', 'CodeResources')));
 
-  process.stdout.write(`Sealed ${appName} ad-hoc and verified its resource envelope.\n`);
+  process.stdout.write(`Sealed ${appName} ${local ? `with ${LOCAL_IDENTITY}` : 'ad-hoc'} and verified its resource envelope.\n`);
 }
