@@ -359,6 +359,33 @@ describe('native Project entry readiness', () => {
     expect(otherClicks).not.toHaveBeenCalled();
   });
 
+  it('takes the Project\'s own page as it is once its message box is ready, and clicks nothing', async () => {
+    dom.reconfigure({ url: projectUrl });
+    box.textContent = '';
+    const row = sidebarProjectRow(), clicks = vi.fn();
+    row.addEventListener('click', clicks);
+    document.body.prepend(row);
+    const host = box.parentElement!;
+    box.remove();
+    const entered = api.enterProject(entry);
+    await vi.advanceTimersByTimeAsync(5_000);
+    host.append(box);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await entered).toBe(true);
+    expect(clicks).not.toHaveBeenCalled();
+  });
+
+  it('keeps what a person typed on the Project\'s own page and gives up', async () => {
+    dom.reconfigure({ url: projectUrl });
+    box.textContent = 'my own words';
+    const failure = vi.fn();
+    const entered = api.enterProject(entry, undefined, failure);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await entered).toBe(false);
+    expect(box.textContent).toBe('my own words');
+    expect(failure).toHaveBeenCalledWith('transition-timeout:last=composer-not-ready:draft=other:clears=0:chips=0');
+  });
+
   it('refuses ambiguous native Project new-chat buttons rather than guessing', async () => {
     dom.reconfigure({ url: `https://chatgpt.com/c/${entry.sourceConversationId}` });
     box.textContent = '';

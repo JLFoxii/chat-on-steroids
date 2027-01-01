@@ -119,6 +119,21 @@
   "content_compact_asking": {
     "message": "問い合わせ中…"
   },
+  "content_compact_exporting": {
+    "message": "エクスポート中…"
+  },
+  "content_compact_place": {
+    "message": "圧縮先"
+  },
+  "content_compact_place_here": {
+    "message": "同じ場所"
+  },
+  "content_compact_place_general": {
+    "message": "通常のチャット"
+  },
+  "content_bootstrap_transcript_not_attached": {
+    "message": "前のチャットを新しいチャットに添付できなかったため（$1）、何も送信されていません。前のチャットでもう一度圧縮してください。"
+  },
   "content_compact_attempt_not_repeated": {
     "message": "$1。永続的な処理を二重送信することはありません。"
   },

@@ -280,7 +280,7 @@ Paths in this section are repository-relative. Most mechanisms have `main`, `sha
 | Durable history | `src/main/session/{store,recorder,correlation,summarize,progress}.ts`, `src/shared/{session,chronology}.ts`: canonical messages, tool truth, chronology and indexes. A tool call's `summary` (title, detail, metric) is recorded in English from a fixed set of phrases; `src/renderer/tool-titles.ts` translates them where they are shown (tool cards, the live activity line, sub-agent activity and cards), saved chats included, and leaves anything else (paths, commands, errors) as recorded. A new phrase in `summarize.ts` needs its row there and its catalog entries (`test/tool-titles.test.ts` runs every phrase through it). |
 | Input | `src/main/session/{input,start-input,input-history,input-attachments,input-images,prompt}.ts`, `src/shared/{input,user-prompt}.ts`: outbox, native files, prompt frame and receipts. |
 | Finish/planning | `src/main/session/finish.ts`, `task-request.ts`, `goal.ts`, `src/shared/{finish,task-progress}.ts`: held turn, decision/plan invocation and cancellation. |
-| Continuation | `src/main/session/{continuation,resume-gate,handoff,handoff-prompt}.ts`: A→B transaction, send ambiguity and exact brief. `sessions:compact` / `compactSession(id, focus?)` and durable continuations carry an optional one-off `focus` (at most `MAX_COMPACT_FOCUS_CHARS`, refused when longer rather than silently truncated; normalized to `null` when absent/damaged in saved WALs) for `/compact <focus>`. |
+| Continuation | `src/main/session/{continuation,resume-gate,handoff,handoff-prompt}.ts`: A→B transaction, send ambiguity and exact brief. `sessions:compact` / `compactSession(id, focus?)` and durable continuations carry an optional one-off `focus` (at most `MAX_COMPACT_FOCUS_CHARS`, refused when longer rather than silently truncated; normalized to `null` when absent/damaged in saved WALs) for `/compact <focus>`. A manual press exports A instead of asking it for a brief: the page reads ChatGPT's own history of the shown branch (`readChatHistory`; the recording stands in when that fails), `POST /compact/transcript` stages it as Markdown (`session/transcript.ts`), and B's first message carries the file (`continuation.transcript`, served by `/commands/attachment`) with `transcriptHandoffPrompt`. Nothing is typed into A, which may be full. Automatic tickets keep the brief written by A. |
 | Automation | `src/main/goal.ts`, `src/shared/{goal,goal-templates}.ts`: objectives, switches, obligations, provider/helper decisions. |
 | Agents | `src/main/agents.ts`, `src/renderer/{agent-panel,agent-communication,agent-activity}.ts`: independent prime families, staged mutations and addressed messages. A worker opens on its Activity (#105): its task, its tool calls once each in first-appearance order with their latest record, and the files its successful calls changed; `sessions:events` with `actions: true` reads only `session_start` and `tool_call` rows for it, and a window without `session_start` says earlier actions are in the conversation. |
 | Worker Git worktrees | `src/main/worktrees/`, `src/main/workspace.ts`: approved isolated checkouts, marker-verified ownership and exact worker workspace resolution. |
@@ -4552,8 +4552,11 @@ The browser says writing only with current generation proof for the marked summa
 a sent checkpoint alone means waiting. Bootstrap folds require the app's exact recorded opening
 message id plus current route/epoch. Retired folds unwrap all native children and controls.
 
-Native ChatGPT Project destinations enter through the source chat's exact native Project control.
-`chatgpt-dom.js::enterProject` prefers a unique same-origin Project-home link, independent of its
+Native ChatGPT Project destinations open on the Project's own page (`/g/<id>/project`, 2027-01-01: loading a
+full source chat first took most of a minute, and a pinned Project's sidebar row was not recognised).
+`chatgpt-dom.js::enterProject` waits there for an empty, ready editor (30 s). Only when that page shows no
+message box at all does the same command move to the source chat and use its exact native Project control:
+there `enterProject` prefers a unique same-origin Project-home link, independent of its
 header/banner wrapper. In the December shell without that link it finds the visible ChatGPT
 sidebar row by exact provider Project ID and requires its unique named non-menu new-chat action.
 The Project name only associates that action with its row, never identifies a Project.

@@ -5308,9 +5308,17 @@ const HANDLERS = {
           (tab.pendingUrl && tab.pendingUrl !== tab.url)))
       return { ok: false, error: 'stale_document' };
     const sourceUrl = tab.url;
-    const result = await call('/compact', {
+    const exported = message.transcript === true;
+    const result = await call(exported ? '/compact/transcript' : '/compact', {
       method: 'POST',
-      body: JSON.stringify({
+      ...(exported ? { timeoutMs: EVENTS_REQUEST_TIMEOUT_MS } : {}),
+      body: JSON.stringify(exported ? {
+        conversationId: message.conversationId,
+        token: String(message.token || ''),
+        messages: Array.isArray(message.messages) ? message.messages : null,
+        project: projectFromUrl(sourceUrl),
+        destination: String(message.destination || 'here')
+      } : {
         conversationId: message.conversationId,
         ...(sourceUrl ? { project: projectFromUrl(sourceUrl) } : {}),
         resume: message.resume !== false,
@@ -5568,6 +5576,12 @@ const HANDLERS = {
     const expiresAt = result.data?.expiresAt;
     return { ok: result.ok === true, ...(Number.isFinite(expiresAt) && expiresAt > 0 ? { expiresAt } : {}) };
   },
+  /** One piece of a file the page's redeemed command carries. */
+  async command_attachment(message, _sender, source) {
+    const result = await call('/commands/attachment', { method: 'POST', body: JSON.stringify({
+      id: String(message.id || ''), client: String(message.client || ''), attachmentId: String(message.attachmentId || ''), offset: message.offset }) });
+    return ownsDocument(source) ? result : { ok: false, error: 'stale_document' };
+  },
   /** The marked page asking for the one command it was opened for. */
   async redeem(message) {
     return redeemCommand(
@@ -5797,6 +5811,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     'repair_fiber',
     'redeem',
     'command_step',
+    'command_attachment',
     'defer_revival',
     'forget_revival',
     'ack'
@@ -6089,7 +6104,7 @@ function deferredRevivalUrl(entry) {
 function successorChatBase(offered, source) {
   const project = typeof offered === 'string' && /^g-p-[0-9a-f]{32}$/.test(offered) ? offered : null;
   const conversation = cleanConversationId(source);
-  return project && conversation ? `https://chatgpt.com/c/${conversation}` : 'https://chatgpt.com/';
+  return project && conversation ? `https://chatgpt.com/g/${project}/project` : 'https://chatgpt.com/';
 }
 
 async function placeSuccessorChat(raw, tabId) {

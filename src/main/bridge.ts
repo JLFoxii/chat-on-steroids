@@ -179,7 +179,8 @@ import {
 import { inFlightMcpRequests, inFlightToolCalls, onRunningToolChange, runningToolCalls, runningToolConversations, runningToolProgress, sentResults, settlingToolCalls } from './mcp/call-context.js';
 import { idlePageCloseAfterMs, selectIdlePages, type IdlePageFacts } from './idle-page-close.js';
 import { automaticSendRefusal, chatsAtOnceStatus, noteChatLimit, restoreChatsAtOnce, setWorkingChatsSource } from './chats-at-once.js';
-import { nativeHandoffPrompt } from './session/handoff-prompt.js';
+import { nativeHandoffPrompt, transcriptHandoffPrompt } from './session/handoff-prompt.js';
+import type { InputAttachment } from '../shared/input.js';
 import { DEFAULT_HANDOFF_PROMPT, MAX_COMPACT_FOCUS_CHARS } from '../shared/handoff.js';
 import { briefShortfall, resumeBootstrapText } from './session/handoff.js';
 import { ownCoreHint,
@@ -243,6 +244,7 @@ import {
   abortContinuationNow,
   abortContinuationSourceBeforeSendNow,
   attachSummary,
+  attachTranscript,
   beginContinuationDestinationSendNow,
   beginContinuationSourceSendNow,
   bindContinuationDestinationMessageNow,
@@ -285,6 +287,8 @@ import { extensionUpdateOffer, prepareExtensionUpdate, shippedExtensionBuild } f
 /** Fixed candidates so the extension can find the app without being told a port. */
 export const DEFAULT_PORTS = BROWSER_BRIDGE_AUTO_PORTS;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+/** A whole exported chat. The page sends none when its chat is larger; the app's own recording is used then. */
+const MAX_TRANSCRIPT_BODY_BYTES = 32 * 1024 * 1024;
 /** Durable settled-turn orphan safety net. */
 export const STALE_SWARM_MS = 2 * 60_000;
 /**
@@ -581,7 +585,7 @@ function notePageNoteLogged(key: string, now: number): void {
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Bootstrap stages a page reports after redeeming, in order. See `commandProgress`. */
 // `model-unconfirmed`: a wake whose worker model the picker could not confirm goes out anyway (#1952).
-const COMMAND_STEPS = ['revival-waiting', 'revival-busy', 'revival-draft', 'revival-editor', 'composer', 'model', 'model-unconfirmed', 'composer-after-model', 'inserting', 'sending'] as const;
+const COMMAND_STEPS = ['revival-waiting', 'revival-busy', 'revival-draft', 'revival-editor', 'composer', 'model', 'model-unconfirmed', 'composer-after-model', 'inserting', 'attaching', 'sending'] as const;
 /** Steps a wake reports while it waits, before redeeming. `revival-waiting` is what older pages send. */
 const REVIVAL_WAIT_STEPS = new Set<string>(['revival-waiting', 'revival-busy', 'revival-draft', 'revival-editor']);
 type CommandStep = typeof COMMAND_STEPS[number];
@@ -604,6 +608,7 @@ const COMMAND_STEP_TEXT: Record<CommandStep, string> = {
   'model-unconfirmed': 'going on without the requested model, which the picker could not confirm',
   'composer-after-model': 'waiting for the message box after choosing the model',
   inserting: 'putting the task into the message box',
+  attaching: 'attaching the previous chat',
   sending: 'sending the task'
 };
 
@@ -658,6 +663,8 @@ export interface BridgeCommand {
   type: CommandSpec['type'];
   /** Text to type into the conversation. Short by design. */
   text: string;
+  /** Files the message carries; the page that redeemed the command reads them in pieces. */
+  attachments?: InputAttachment[];
   /** Agent this tab will be, when the command comes from multi-agent mode. */
   agent: string | null;
   /** Requested ChatGPT model slug for a worker's fresh chat, or null for the account default.
@@ -5213,7 +5220,47 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
   }
 
   /**
-   * Compact & Resume, all of it, in one route.
+   * A manual Compact & Resume: the page read its whole chat and nothing is asked of that chat, so
+   * this also works once it reached ChatGPT's maximum length. The new chat gets the transcript as a
+   * file and writes the brief from it.
+   */
+  if (route === '/compact/transcript' && req.method === 'POST') {
+    let body: Record<string, unknown>;
+    try {
+      body = (await readBody(req, MAX_TRANSCRIPT_BODY_BYTES)) as Record<string, unknown>;
+    } catch (err) {
+      if ((err as Error).message === 'body_too_large') return tooLarge(res, origin);
+      return json(res, 400, { error: 'bad_request' }, origin);
+    }
+    const id = conversationId(body['conversationId']);
+    const entry = typeof body['token'] === 'string' ? continuationByToken(body['token']) : null;
+    if (!id || !entry || entry.from !== id || entry.automatic) return json(res, 409, { error: 'no_such_continuation' }, origin);
+    if (goalWorkerChat(id) || isChatBlocked(id)) return json(res, 409, { error: 'chat_blocked' }, origin);
+    if (await conversationWasSuperseded(id)) return json(res, 409, { error: 'conversation_superseded' }, origin);
+    const place = opensNewWork(req, '/compact', id);
+    if (entry.handoffId) {
+      // The same press again: its first answer was lost.
+      if (!entry.transcript || entry.state === 'aborted' || entry.state === 'committed') return json(res, 409, { error: 'no_such_continuation' }, origin);
+      const opened = await openReplacementChat(id, entry.sessionId, entry.token, entry.handoffId, place);
+      return json(res, opened.status, opened.body, origin);
+    }
+    // Loaded on use, like the other attachment readers: it brings sharp and Electron's dialogs.
+    const { stageTranscript } = await import('./session/transcript.js');
+    const transcript = await stageTranscript(entry.sessionId, body['messages']);
+    if (!transcript) return json(res, 409, { error: 'transcript_empty', message: 'This chat has no messages to carry over.' }, origin);
+    const settings = getConfig().compaction;
+    const project = body['destination'] === 'general' ? null
+      : normalizeProjectId(body['destination']) ?? normalizeProjectId(body['project']);
+    const handoff = await attachTranscript(entry.token,
+      transcriptHandoffPrompt(settings.handoffPrompt ?? DEFAULT_HANDOFF_PROMPT, settings.handoffLength, { focus: entry.focus }),
+      transcript, project);
+    if (!handoff) return json(res, 409, { error: 'transcript_not_stored', message: 'The app could not store this chat for the new one. Try again.', job: resumeJobFor(entry.sessionId) }, origin);
+    const opened = await openReplacementChat(id, entry.sessionId, entry.token, handoff.id, place);
+    return json(res, opened.status, opened.body, origin);
+  }
+
+  /**
+   * Compact & Resume, all but a manual press's export (above), in one route.
    *
    * Four shapes, because it is one button with one transaction behind it:
    *
@@ -5568,6 +5615,8 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
           token: opened.token,
           sourceSend: opened.sourceSend,
           prompt: null,
+          // A person's own press exports the chat; an automatic one still asks the running chat for its brief.
+          ...(opened.automatic ? {} : { transcript: true }),
           ...(waiveReceipt ? { waiveReceipt: true } : {}),
           job: resumeJobFor(sessionId)
         },
@@ -6403,6 +6452,16 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
       return json(res, 409, { error: 'command_already_sent', final: true }, origin);
     if (described.text.length > MAX_CHATGPT_MESSAGE_CHARS) return json(res, 409, { error: 'command_text_too_large', message: 'The complete prompt and task exceed the browser message limit.' }, origin);
     return json(res, 200, { command: described }, origin);
+  }
+
+  if (route === '/commands/attachment' && req.method === 'POST') {
+    const body = (await readBody(req).catch(() => null)) as Record<string, unknown> | null;
+    const command = commands.find(entry => entry.id === body?.['id']);
+    const file = command?.spec.type === 'resume' && command.owner !== null && command.owner === body?.['client']
+      ? continuationByToken(command.spec.token)?.transcript : null;
+    if (!file || file.id !== body?.['attachmentId'] || typeof body['offset'] !== 'number') return json(res, 409, { error: 'attachment_not_owned' }, origin);
+    const { readInputAttachmentChunk } = await import('./session/input-attachments.js');
+    return json(res, 200, { chunk: await readInputAttachmentChunk(file, body['offset']) }, origin);
   }
 
   // A page that redeemed a command saying how far it got. Step names only; see `commandProgress`.
@@ -8497,16 +8556,16 @@ export function commandUrl(
   // itself in the picker, and whether ChatGPT applied the level is proven by the chat's own
   // picker state, not by this URL.
   //
-  // A cold Project-home load can fail in ChatGPT's locked-chat loader. Enter through the
-  // source chat and let its native Project link initialize the fresh Project composer.
-  const entry = normalizeProjectId(project) && conversationId(sourceConversationId);
+  // A Project chat starts on the Project's own page. Should that page never show its message box,
+  // the page goes through the source chat's native Project control instead (content.js).
+  const entry = conversationId(sourceConversationId) ? normalizeProjectId(project) : null;
   const marker = `clf=${encodeURIComponent(id)}${entry ? '&clf_project=1' : ''}`;
   const params = [marker];
   // A reasoning level rides alone: with a model param beside it ChatGPT reverts the level when the
   // picker closes (#2085, #2287). The page selects and verifies the model itself in the picker.
   if (reasoningEffort) params.push(`reasoning_effort=${encodeURIComponent(reasoningEffort)}`);
   else if (model && !/^cos-row-[0-9a-f]{8}(?:-[a-zA-Z0-9._-]+)?$/.test(model)) params.push(`model=${encodeURIComponent(model)}`);
-  const base = entry ? chatUrl(entry) : 'https://chatgpt.com/';
+  const base = entry ? `https://chatgpt.com/g/${entry}/project` : 'https://chatgpt.com/';
   return `${base}?${params.join('&')}#${marker}`;
 }
 
@@ -8667,6 +8726,13 @@ async function captureCompactionBrief(
       }
     };
   }
+  return openReplacementChat(conversationId, sessionId, token, handoff.id, collectPlacement);
+}
+
+/** Queues chat B for a stored handoff and answers chat A's page with where to open it. */
+async function openReplacementChat(
+  conversationId: string, sessionId: string, token: string, handoffId: string, collectPlacement: boolean | 'journal'
+): Promise<{ status: number; body: Record<string, unknown> }> {
   const command = queueResumeCommand(sessionId, token);
   // This request is chat A's own page asking for the handoff it is in the middle of, so the
   // reply below can hand it the successor to open. Delivery may hold the OS opener back for
@@ -8676,14 +8742,14 @@ async function captureCompactionBrief(
     // not for an /events reply that cannot consume it.
     await deliver(collectPlacement ? conversationId : null);
     if (collectPlacement === 'journal') wakeBrowserWork();
-    logInfo(`bridge: captured the compaction brief for ${sessionId}; opening the replacement chat`);
+    logInfo(`bridge: stored the compaction handoff for ${sessionId}; opening the replacement chat`);
   }
   return {
     status: 200,
     body: {
       stored: true,
       sessionId,
-      handoffId: handoff.id,
+      handoffId,
       commandId: command?.id ?? null,
       // Chat B, for A's own browser to open in A's own window. Null whenever delivery
       // already opened it through the OS, which is every path that has no page to tell.
@@ -13524,6 +13590,8 @@ function describe(command: Command, client: string | null, claimedSummary?: stri
     } : {}),
     type: spec.type,
     text,
+    ...(spec.type === 'resume' && text && continuationByToken(spec.token)?.transcript
+      ? { attachments: [continuationByToken(spec.token)!.transcript!] } : {}),
     agent: spec.type === 'resume' ? null : spec.agent,
     model: spec.type === 'worker' ? spec.model : selection?.model ?? null,
     reasoningEffort: spec.type === 'worker' ? spec.reasoningEffort : selection?.reasoningEffort ?? null,

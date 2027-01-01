@@ -10,6 +10,7 @@ extension after updating the app**. If their bridge protocols are incompatible,
 the app refuses the extension and asks you to reload the matching copy.
 
 ## [Unreleased]
+- **Compact works in a chat that reached its maximum length.** Pressing Compact now exports the whole chat as a Markdown file, opens the new chat in the same Project (or as a general chat when the old one was), and attaches the file with the request for the brief. Nothing is sent in the old chat. "Compact into" in the gear menu picks another Project or a general chat for this one time. Automatic compaction still asks the running chat for its brief.
 - **Browser tools recover when a page changes.** Instead of refusing with `BROWSER_PAGE_STALE`, CoS looks at the page again and gives ChatGPT the current one to continue from. A click or script is never repeated by itself.
 - **Delegate to Codex from the gear.** Tick it to hand the next message, or every step of a Goal or Loop, to the Codex model and effort you pick, with full access to your computer. ChatGPT stays on Instant. A second switch has a temporary chat turn your message into a full mission first. Needs the `deleguer` plugin.
 - **Plugins can be mentioned together with Core.** The setting in General now adds Chat On Steroids Plugins to Core instead of replacing it, in Goal and Loop too.

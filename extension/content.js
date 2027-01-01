@@ -8565,6 +8565,7 @@
     interrupting: t('content_compact_stopping', 'Stopping…'),
     settling: t('content_compact_settling', 'Settling…'),
     prompting: t('content_compact_asking', 'Asking…'),
+    exporting: t('content_compact_exporting', 'Exporting…'),
     waiting: t('content_waiting', 'Waiting…'),
     delivering: t('content_saving', 'Saving…')
   };
@@ -9242,7 +9243,7 @@
     // The folder is left out for the same reason as the goal draft: its box already holds it.
     const painted = JSON.stringify([view, menuBusy, objectiveBusy, objectiveError,
       goalConfig?.proLoopDelivery, goalConfig?.afterTurn, delegationModels, delegationChats[delegationChat()] === true,
-      delegationPrefs]);
+      delegationPrefs, view.action.action === 'start' && [conversationId, compactPlaceFor(conversationId), compactPlaces()]]);
     // Unchanged, so the sheet on screen is already the right sheet. Only its position is
     // still worth re-deciding: the composer it hangs off moves as ChatGPT grows it.
     if (painted === menuPainted && root.firstChild) return void placeMenu(root, control.button);
@@ -9323,6 +9324,7 @@
     // off and it is then the only thing in the sheet that can start anything.
     root.append(buildObjective(view.objective));
     if (goalConfig?.blocked !== 'worker') root.append(buildDelegation());
+    if (view.action.action === 'start' && compactPlaces().length > 1) root.append(buildCompactPlace(conversationId));
 
     const act = document.createElement('button');
     act.type = 'button';
@@ -9357,6 +9359,27 @@
       // position taken above has to be the last word on where this box is looking.
       if (scrolled > 0) box.scrollTop = scrolled;
     }
+  }
+
+  /** Where Compact & Resume continues this chat: beside it unless chosen otherwise here. */
+  function buildCompactPlace(chat) {
+    const line = document.createElement('label');
+    line.className = 'clf-menu-field';
+    const name = document.createElement('span');
+    name.textContent = t('content_compact_place', 'Compact into');
+    const list = document.createElement('select');
+    list.dataset.clfCompactPlace = '1';
+    for (const [id, label] of compactPlaces()) {
+      const option = document.createElement('option');
+      option.value = id;
+      option.textContent = label;
+      list.append(option);
+    }
+    list.value = compactPlaceFor(chat);
+    if (list.selectedIndex < 0) list.value = 'here';
+    list.addEventListener('change', () => { compactPlace = { chat, value: list.value }; });
+    line.append(name, list);
+    return line;
   }
 
   /** Hand the next message, or the whole Goal or Loop, to Codex: which model, how hard, what it may touch. */
@@ -10476,6 +10499,42 @@
       ...(code ? { sourceErrorCode: code } : {}) }).catch(() => undefined);
   }
 
+  /** Where the next manual Compact & Resume of one chat continues; any other chat starts at 'here'. */
+  let compactPlace = { chat: '', value: 'here' };
+  const compactPlaceFor = id => compactPlace.chat === id ? compactPlace.value : 'here';
+  function compactPlaces() {
+    const project = /^\/g\/(g-p-[0-9a-f]{32})/i.exec(location.pathname)?.[1].toLowerCase();
+    return [
+      ['here', t('content_compact_place_here', 'Same place')],
+      ...(project ? [['general', t('content_compact_place_general', 'General chat')]] : []),
+      ...CLF_DOM.projectsShown().filter(entry => entry.id !== project).map(entry => [entry.id, entry.name])
+    ];
+  }
+
+  /** Hands this whole chat to the app, which opens the new chat with it. Nothing is sent here. */
+  async function exportToNewChat(forId, token, current) {
+    nativePhase = 'exporting';
+    renderControl();
+    // Without ChatGPT's history the app falls back to what it recorded.
+    const messages = await readChatHistory(forId).catch(() => null);
+    if (!current()) return;
+    const reply = await ask({ type: 'compact', conversationId: forId, token, transcript: true, messages,
+      destination: compactPlaceFor(forId) }, current);
+    if (!current()) return;
+    pressedAt = 0;
+    nativeBusy = false;
+    nativePhase = '';
+    if (reply?.ok === true && reply.data?.stored === true) {
+      if (reply.data.job) job = reply.data.job;
+    } else {
+      localError = replyError(reply) || t('content_app_did_not_answer', 'The app did not answer.');
+      await retireUnsentCompaction(forId, token, localError, current);
+      if (!current()) return;
+    }
+    renderControl();
+    void pullActivity();
+  }
+
   async function startCompact(automatic = false) {
     const forId = conversationId;
     const forEpoch = epoch;
@@ -10595,7 +10654,10 @@
     // question at that point is absence of evidence, not the identity of an empty
     // conversation. Wait before freezing the source and before Stop, while retaining
     // any identity already observed and rejecting a real user Send during the wait.
+    // An export types nothing here, so a full chat without a usable message box is fine.
+    const exporting = !automatic && filed.data.transcript === true;
     const editableSource = () => {
+      if (exporting) return document.body;
       const box = CLF_DOM.composer();
       return box?.isConnected && CLF_DOM.composerVisible() && box.getAttribute('contenteditable') !== 'false' &&
         box.getAttribute('aria-disabled') !== 'true' ? box : null;
@@ -10676,6 +10738,8 @@
       void pullActivity();
       return;
     }
+
+    if (exporting) return void (await exportToNewChat(forId, String(filed.data.token || ''), current));
 
     const reply = await ask({ type: 'compact', conversationId: forId, resume: true });
     if (!current()) return;
@@ -12953,7 +13017,8 @@
     const target = typeof boot.conversationId === 'string' && boot.conversationId ? boot.conversationId : null;
     const projectEntry = boot.type === 'resume' ? boot.projectEntry : null;
     if (projectEntry) {
-      if (!fromUrl || !OPENED_PROJECT_ENTRY || target || openedConversation !== projectEntry.sourceConversationId ||
+      const direct = !openedConversation && CLF_DOM.projectHomeId() === projectEntry.id;
+      if (!fromUrl || !OPENED_PROJECT_ENTRY || target || (!direct && openedConversation !== projectEntry.sourceConversationId) ||
           markerId() !== id || CLF_DOM.conversationId() !== openedConversation) {
         return void (await fail(t(
           'content_bootstrap_project_source_changed',
@@ -12966,6 +13031,14 @@
         () => alive && !attempt?.cancelled,
         reason => { if (typeof reason === 'string' && reason) projectEntryFailure = reason; }
       ))) {
+        // A Project page that loaded without any message box: the source chat's own Project control
+        // is the other way in. That document redeems this same command, which has sent nothing.
+        if (direct && /^transition-timeout:last=composer-not-ready:draft=no-editor\b/.test(projectEntryFailure) &&
+            alive && !attempt?.cancelled && markerId() === id) {
+          const marker = `clf=${encodeURIComponent(id)}&clf_project=1`;
+          location.replace(`${location.origin}/c/${projectEntry.sourceConversationId}?${marker}#${marker}`);
+          return;
+        }
         return void (await fail(t(
           'content_bootstrap_project_open_failed',
           'ChatGPT could not open the source Project; nothing was sent'
@@ -13241,6 +13314,26 @@
       )));
     }
     if (await failIfRetargeted()) return;
+    if (boot.attachments?.length) {
+      step('attaching');
+      let why = 'attachment-transfer-failed';
+      const files = [];
+      for (const attachment of boot.attachments) {
+        const file = await receiveCommandFile(boot.id, attachment, stillOnTarget);
+        if (file) files.push(file);
+      }
+      const attached = files.length === boot.attachments.length &&
+        await CLF_DOM.uploadImages([], stillOnTarget, bootstrapDraft, files, reason => { why = reason; });
+      if (await failIfRetargeted()) return;
+      if (!attached) {
+        await bootstrapDraft.clear();
+        return void (await fail(t(
+          'content_bootstrap_transcript_not_attached',
+          'The previous chat could not be attached to the new one ($1), so nothing was sent. Compact again from the previous chat.',
+          why
+        )));
+      }
+    }
     const resumeMarker = boot.type === 'resume' ? String(boot.text || '').match(CONTINUATION_MARKER) : null;
     // The last custody writes await HTTP. They cannot preserve the composer or SPA route
     // that was checked above; prove both again after each write and at the native click.
@@ -13451,6 +13544,21 @@
     await publishBootstrapSelection(found);
     await clearAcknowledgedBootstrap(acknowledged);
     } finally { bootstrapDraft.dispose(); }
+  }
+
+  /** One file a redeemed command carries, read in the 512 KB pieces the app serves; null when any piece is missing. */
+  async function receiveCommandFile(id, attachment, current) {
+    const parts = [];
+    for (let offset = 0; offset < attachment.size; offset += 524288) {
+      if (!current()) return null;
+      const reply = await ask({ type: 'command_attachment', id, client: RUN_ID, attachmentId: attachment.id, offset });
+      const chunk = reply?.data?.chunk;
+      if (typeof chunk !== 'string') return null;
+      const bytes = Uint8Array.from(atob(chunk), char => char.charCodeAt(0));
+      if (bytes.length !== Math.min(524288, attachment.size - offset)) return null;
+      parts.push(bytes);
+    }
+    return new File(parts, attachment.name, { type: attachment.mimeType });
   }
 
   // ----------------------------------------------------------------- start
@@ -15190,6 +15298,53 @@
    * page, which ChatGPT opens by itself after creating it.
    */
   let projectCreateBusy = false;
+  /** Headers for the signed-in account's own ChatGPT requests, or null when signed out. */
+  async function chatgptHeaders() {
+    const signedIn = await fetch(`${location.origin}/api/auth/session`, { credentials: 'include' });
+    const session = signedIn.ok ? await signedIn.json() : null;
+    const token = typeof session?.accessToken === 'string' ? session.accessToken : '';
+    if (!token) return null;
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    // A workspace chat belongs to that workspace's account, which ChatGPT names in this header.
+    if (typeof session.account?.id === 'string' && session.account.id) headers['ChatGPT-Account-Id'] = session.account.id;
+    return headers;
+  }
+
+  /** The app accepts 32 MB; a larger chat is exported from the app's own recording. */
+  const MAX_EXPORT_CHARS = 10_000_000;
+  /**
+   * Every message of this chat's shown branch, from ChatGPT's own history: the page itself mounts
+   * only part of a long chat. Null when that history cannot be read whole.
+   */
+  async function readChatHistory(id) {
+    const headers = await chatgptHeaders();
+    if (!headers) return null;
+    const response = await fetch(`${location.origin}/backend-api/conversation/${id}`, {
+      credentials: 'include', headers, signal: AbortSignal.timeout(60_000)
+    });
+    if (!response.ok) return null;
+    const history = await response.json();
+    const branch = [], seen = new Set();
+    for (let at = history?.current_node; at; at = history.mapping[at].parent) {
+      if (seen.has(at) || !history.mapping?.[at]) return null;
+      seen.add(at);
+      branch.push(history.mapping[at].message);
+    }
+    const messages = [];
+    let chars = 0;
+    for (const message of branch.reverse()) {
+      const role = message?.author?.role, content = message?.content, meta = message?.metadata;
+      if ((role !== 'user' && role !== 'assistant') || (message.recipient && message.recipient !== 'all') ||
+          meta?.is_visually_hidden_from_conversation === true || !['text', 'multimodal_text'].includes(content?.content_type)) continue;
+      const text = (Array.isArray(content.parts) ? content.parts : []).filter(part => typeof part === 'string').join('\n\n').trim();
+      const files = (Array.isArray(meta?.attachments) ? meta.attachments : []).map(file => file?.name).filter(name => typeof name === 'string' && name);
+      if (!text && !files.length) continue;
+      messages.push({ role, text, files });
+      chars += text.length;
+    }
+    return messages.length && chars <= MAX_EXPORT_CHARS ? messages : null;
+  }
+
   /**
    * Archives one worker chat with ChatGPT's own reversible archive (#1460): the chat leaves the
    * chat list and can be restored from ChatGPT's settings. With `archive` false it restores one
@@ -15199,13 +15354,8 @@
   async function archiveWorkerChat(conversationId, archive = true) {
     const id = String(conversationId || '').toLowerCase();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) return 'failed';
-    const signedIn = await fetch(`${location.origin}/api/auth/session`, { credentials: 'include' });
-    const session = signedIn.ok ? await signedIn.json() : null;
-    const token = typeof session?.accessToken === 'string' ? session.accessToken : '';
-    if (!token) return 'failed';
-    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-    // A workspace chat belongs to that workspace's account, which ChatGPT names in this header.
-    if (typeof session.account?.id === 'string' && session.account.id) headers['ChatGPT-Account-Id'] = session.account.id;
+    const headers = await chatgptHeaders();
+    if (!headers) return 'failed';
     const archived = await fetch(`${location.origin}/backend-api/conversation/${id}`, {
       method: 'PATCH', credentials: 'include', headers, body: JSON.stringify({ is_archived: archive })
     });

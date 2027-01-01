@@ -119,6 +119,21 @@
   "content_compact_asking": {
     "message": "Asking…"
   },
+  "content_compact_exporting": {
+    "message": "Exporting…"
+  },
+  "content_compact_place": {
+    "message": "Compact into"
+  },
+  "content_compact_place_here": {
+    "message": "Same place"
+  },
+  "content_compact_place_general": {
+    "message": "General chat"
+  },
+  "content_bootstrap_transcript_not_attached": {
+    "message": "The previous chat could not be attached to the new one ($1), so nothing was sent. Compact again from the previous chat."
+  },
   "content_compact_attempt_not_repeated": {
     "message": "$1. The durable attempt will not be sent twice."
   },

@@ -119,6 +119,21 @@
   "content_compact_asking": {
     "message": "Soruluyor…"
   },
+  "content_compact_exporting": {
+    "message": "Dışa aktarılıyor…"
+  },
+  "content_compact_place": {
+    "message": "Sıkıştırma yeri"
+  },
+  "content_compact_place_here": {
+    "message": "Aynı yer"
+  },
+  "content_compact_place_general": {
+    "message": "Genel sohbet"
+  },
+  "content_bootstrap_transcript_not_attached": {
+    "message": "Önceki sohbet yenisine eklenemedi ($1), bu yüzden hiçbir şey gönderilmedi. Önceki sohbetten yeniden sıkıştırın."
+  },
   "content_compact_attempt_not_repeated": {
     "message": "$1. Kalıcı deneme iki kez gönderilmeyecek."
   },

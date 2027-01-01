@@ -18,7 +18,7 @@ import { getSessionProject } from '../projects.js';
 import { workspaceForChat } from '../workspace.js';
 import { getSession, readRecentEvents, readSessionPlan, readSessionUserRequests, saveHandoff } from './store.js';
 import type { UserRequest } from '../../shared/user-requests.js';
-import { destinationContinuationMarker } from './handoff-prompt.js';
+import { destinationContinuationMarker, TRANSCRIPT_HANDOFF_LEAD } from './handoff-prompt.js';
 import { MAX_CHATGPT_MESSAGE_CHARS, userPromptText } from '../../shared/user-prompt.js';
 import type { AgentPlan } from '../../shared/agent-plan.js';
 
@@ -35,6 +35,8 @@ export interface PrepareHandoffInput {
   /** Exact frontend/turn that authored this continuation brief. */
   sourceConversationId?: string | null;
   sourceTurnId?: string | null;
+  /** The text asks for a brief from an attached transcript, so a brief's minimum length does not apply. */
+  transcript?: boolean;
 }
 
 /** A public, non-authority id for provenance. The raw continuation token is never persisted here. */
@@ -267,8 +269,9 @@ export function resumeBootstrapText(summary: string, token = ''): string {
   const identity = destinationContinuationMarker(token);
   return (
     (identity ? `${identity}\n\n` : '') +
-    'Continuing a Chat On Steroids session that was compacted. This is the brief the previous chat wrote about ' +
-    'its own work; carry on from it rather than starting again.\n\n' +
+    'Continuing a Chat On Steroids session that was compacted. ' +
+    (summary.startsWith(TRANSCRIPT_HANDOFF_LEAD) ? '' : 'This is the brief the previous chat wrote about ' +
+      'its own work; carry on from it rather than starting again.\n\n') +
     summary
   );
 }
@@ -623,7 +626,7 @@ export async function prepareHandoff(input: PrepareHandoffInput): Promise<Handof
   // Checked again here, and not only at the bridge route that can word the refusal well,
   // because this is the one function that writes a handoff to disk. A stub that reaches the
   // store is indistinguishable from a real brief for the rest of its life.
-  const shortfall = briefShortfall(text, input.sourceTokens ?? summary.estimatedTokens);
+  const shortfall = input.transcript ? null : briefShortfall(text, input.sourceTokens ?? summary.estimatedTokens);
   if (shortfall) throw new Error(shortfall);
   const sourceIndex = sourceConversationId ? summary.chatIds.indexOf(sourceConversationId) : -1;
   const handoff: Handoff = {

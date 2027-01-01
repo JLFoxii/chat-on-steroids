@@ -4811,17 +4811,21 @@ var CLF_DOM = (() => {
    */
   const PROJECT_SOURCE_READY_MS = 60_000;
   const PROJECT_TRANSITION_MS = 12_000;
+  /** How long a Project's own page may load before its message box counts as missing. */
+  const PROJECT_PAGE_READY_MS = 30_000;
   /** Clicks again after ChatGPT's own route rewrite drops the first one; two rewrites are seen. */
   const PROJECT_RECLICKS = 2;
 
   /**
-   * Enter a Project through its source chat's native Project control. Cold /project loads can error.
+   * Waits for a Project's own page to take a new chat, or enters it through the source chat's
+   * native Project control when this page shows that chat instead.
    * The failure callback reports only which existing fail-closed boundary ended the attempt; it
    * does not change navigation, retry, ownership or Send behavior.
    */
   async function enterProject(entry, stillCurrent = () => true, failure = () => {}) {
     const reportFailure = reason => { try { failure(reason); } catch {} };
-    if (!entry || !/^g-p-[0-9a-f]{32}$/.test(entry.id) || conversationId() !== entry.sourceConversationId) {
+    const direct = !!entry && !conversationId() && projectHomeId() === entry.id;
+    if (!entry || !/^g-p-[0-9a-f]{32}$/.test(entry.id) || (!direct && conversationId() !== entry.sourceConversationId)) {
       reportFailure('invalid-entry');
       return false;
     }
@@ -4862,7 +4866,8 @@ var CLF_DOM = (() => {
         .filter(button => available(button) && !button.disabled)).control;
     };
     return new Promise(resolve => {
-      let clicked = false, done = false, lastObservation = 'source-not-ready', residueClears = 0, sourceResidueClears = 0;
+      // On the Project's own page already, there is no click left to make.
+      let clicked = direct, done = false, lastObservation = 'source-not-ready', residueClears = 0, sourceResidueClears = 0;
       let sidebarOpened = false, projectsOpened = false;
       // Where the source chat was when the control was clicked, and how many times its own route
       // rewrite has since taken that click away.
@@ -4964,8 +4969,8 @@ var CLF_DOM = (() => {
       // A route rewrite through history.replaceState changes no DOM by itself.
       const routeWatch = setInterval(check, 250);
       let timer = setTimeout(
-        () => finish(false, 'source-ready-timeout:last=' + lastObservation),
-        PROJECT_SOURCE_READY_MS
+        () => finish(false, (direct ? 'transition-timeout:last=' : 'source-ready-timeout:last=') + lastObservation),
+        direct ? PROJECT_PAGE_READY_MS : PROJECT_SOURCE_READY_MS
       );
       document.addEventListener('pointerdown', interrupt, true);
       document.addEventListener('keydown', interrupt, true);

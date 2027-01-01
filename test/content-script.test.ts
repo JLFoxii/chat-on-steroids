@@ -18719,6 +18719,32 @@ describe('the fresh chat the app opened', () => {
     }
   });
 
+  it.each(['ready', 'no message box', 'another Project'])('starts a Project resume on the Project\'s own page: %s', async page => {
+    const project = 'g-p-11111111222233334444555555555555', source = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    const destination = '77777777-6666-5555-4444-333333333333';
+    const shown = page === 'another Project' ? 'g-p-99999999222233334444555555555555' : project;
+    let sends = 0;
+    live = await harness(`https://chatgpt.com/g/${shown}/project?clf=cmd-direct&clf_project=1#clf=cmd-direct&clf_project=1`, {
+      redeem: () => ({ ok: true, command: { id: 'cmd-direct', type: 'resume',
+        text: '[[CLF-RESUME:0123456789abcdef0123456789abcdef]]\n\nContinue the previous ChatGPT session.',
+        projectEntry: { id: project, sourceConversationId: source }, agent: null } }),
+      ack: () => ({ ok: true })
+    }, (document, dom) => {
+      if (page === 'no message box') document.querySelector('#composer-form')!.remove();
+      document.querySelector('[data-testid="send-button"]')?.addEventListener('click', () => {
+        sends++;
+        dom.reconfigure({ url: `https://chatgpt.com/g/${project}/c/${destination}` });
+        userTurn(document, 'accepted-direct', composerText(document), { sent: false });
+      });
+    });
+    await settle(500);
+    expect(live.sent.filter(message => message.type === 'redeem')).toEqual([expect.objectContaining({ projectEntry: true })]);
+    expect(sends).toBe(page === 'ready' ? 1 : 0);
+    // Without a message box the page goes on through the source chat, so its command has not failed.
+    expect(live.sent.filter(message => message.type === 'ack').map(message => message.status))
+      .toEqual(page === 'ready' ? ['sent'] : page === 'another Project' ? ['failed'] : []);
+  });
+
   it('acquires its id when a Project route names the fresh chat', async () => {
     let submitted = '';
     live = await harness(
@@ -28566,5 +28592,103 @@ describe('delegating a message to Codex from the gear', () => {
   it('cannot be switched on while the app has no deleguer plugin', async () => {
     await open({}, {}, null);
     expect((live!.document.querySelector('[data-clf-delegate="on"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+/** A manual Compact & Resume of a chat ChatGPT no longer accepts messages in. */
+describe('exporting a chat into a new one', () => {
+  const chat = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const project = 'g-p-11111111222233334444555555555555';
+  const said = (id: string, parent: string | null, role: string, text: string, extra: Record<string, unknown> = {}) =>
+    ({ id, parent, message: { id, author: { role }, recipient: 'all', content: { content_type: 'text', parts: [text] }, metadata: {}, ...extra } });
+  const history = {
+    current_node: 'a2',
+    mapping: {
+      root: { id: 'root', parent: null, message: null },
+      u1: said('u1', 'root', 'user', 'first question', { metadata: { attachments: [{ name: 'cv.pdf' }] } }),
+      hidden: said('hidden', 'u1', 'user', 'profile', { metadata: { is_visually_hidden_from_conversation: true } }),
+      call: said('call', 'hidden', 'assistant', '{"path":"x"}', { recipient: 'files.read' }),
+      tool: said('tool', 'call', 'tool', 'file bytes'),
+      old: said('old', 'u1', 'assistant', 'an answer on another branch'),
+      a1: said('a1', 'tool', 'assistant', 'first answer'),
+      u2: said('u2', 'a1', 'user', 'second question'),
+      a2: said('a2', 'u2', 'assistant', 'second answer')
+    }
+  };
+  const shown = [
+    { role: 'user', text: 'first question', files: ['cv.pdf'] }, { role: 'assistant', text: 'first answer', files: [] },
+    { role: 'user', text: 'second question', files: [] }, { role: 'assistant', text: 'second answer', files: [] }
+  ];
+  const answers = {
+    activity: () => ({ ok: true, data: { events: [], goal: null, pendingTools: 0 } }),
+    compact: (message: Record<string, any>) => message.ticket
+      ? { ok: true, data: { token: 'tok-export', transcript: true, job: null } }
+      : message.transcript ? { ok: true, data: { stored: true, job: null } } : { ok: false, error: 'unexpected_compact_shape' }
+  };
+  const serve = (body: unknown, ok = true) => vi.fn(async (url: string) => String(url).endsWith('/api/auth/session')
+    ? { ok: true, json: async () => ({ accessToken: 'token-1' }) } : { ok, status: ok ? 200 : 429, json: async () => body });
+  const exported = () => live!.sent.filter(message => message.type === 'compact' && message.transcript);
+
+  it('sends the shown branch to the app and types nothing, without any message box', async () => {
+    live = await harness(`https://chatgpt.com/g/${project}-m2-ds/c/${chat}`, answers);
+    live.document.querySelector('#composer-form')!.remove();
+    (live.window as any).fetch = serve(history);
+    await live.hook.startCompact();
+    expect(exported()).toEqual([expect.objectContaining({ conversationId: chat, token: 'tok-export', destination: 'here', messages: shown })]);
+    expect(live.sent.some(message => message.resume || message.sourceAttempt || message.sourceLost)).toBe(false);
+  });
+
+  it.each([['refuses it', history, false], ['leaves out its beginning', { ...history, mapping: { ...history.mapping, u1: undefined } }, true]])(
+    'leaves the export to the app\'s recording when ChatGPT %s', async (_name, body, ok) => {
+      live = await harness(`https://chatgpt.com/c/${chat}`, answers);
+      (live.window as any).fetch = serve(body, ok);
+      await live.hook.startCompact();
+      expect(exported()).toEqual([expect.objectContaining({ messages: null })]);
+    });
+
+  it('closes its ticket when the app could not store the export', async () => {
+    live = await harness(`https://chatgpt.com/c/${chat}`, { ...answers, compact: message => message.ticket ? answers.compact(message)
+      : message.sourceLost ? { ok: true, data: { aborted: true, job: null } } : { ok: false, data: { error: 'transcript_empty', message: 'No messages.' } } });
+    (live.window as any).fetch = serve(history);
+    await live.hook.startCompact();
+    expect(live.sent.filter(message => message.sourceLost)).toEqual([expect.objectContaining({ token: 'tok-export', sourceError: 'No messages.' })]);
+  });
+
+  async function opened(upload: (files: File[], why: (reason: string) => void) => boolean) {
+    const bytes = Buffer.from('# Old chat\n' + 'x'.repeat(524288), 'utf8');
+    const uploaded: string[] = [], clicks: string[] = [];
+    live = await harness('https://chatgpt.com/?clf=cmd-export', {
+      redeem: () => ({ ok: true, command: { id: 'cmd-export', type: 'resume', agent: null,
+        text: '[[CLF-RESUME:0123456789abcdef0123456789abcdef]]\n\nThe transcript is attached',
+        attachments: [{ id: 'file-1', name: 'Old chat.md', size: bytes.length, mimeType: 'text/markdown' }] } }),
+      command_attachment: message => ({ ok: true, data: { chunk: bytes.subarray(message.offset, message.offset + 524288).toString('base64') } }),
+      compact: message => ({ ok: true, data: message.destinationAttempt ? { allowed: true } : { armed: true } }),
+      ack: () => ({ ok: true })
+    }, document => {
+      document.querySelector('[data-testid="send-button"]')!.addEventListener('click', () => clicks.push(uploaded.join()));
+      let dom: any;
+      Object.defineProperty(document.defaultView!, 'CLF_DOM', { configurable: true, get: () => dom, set: value => {
+        dom = value;
+        dom.uploadImages = async (_images: unknown, _current: unknown, _draft: unknown, files: File[], why: (reason: string) => void) => {
+          uploaded.push(...files.map(file => `${file.name}:${file.size}`));
+          return upload(files, why);
+        };
+      } });
+    });
+    await settle(200);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await settle();
+    return { uploaded, clicks, size: bytes.length };
+  }
+
+  it('attaches the whole file before it sends the first message', async () => {
+    const { clicks, size } = await opened(() => true);
+    expect(clicks).toEqual([`Old chat.md:${size}`]);
+  });
+
+  it('sends nothing when the file could not be attached, and says why', async () => {
+    const { clicks } = await opened((_files, why) => { why('attachment-not-ready'); return false; });
+    expect(clicks).toEqual([]);
+    expect(live!.sent.find(message => message.type === 'ack')).toMatchObject({ status: 'failed', error: expect.stringContaining('attachment-not-ready') });
   });
 });

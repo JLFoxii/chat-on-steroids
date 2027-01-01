@@ -119,6 +119,21 @@
   "content_compact_asking": {
     "message": "Consultando…"
   },
+  "content_compact_exporting": {
+    "message": "Exportando…"
+  },
+  "content_compact_place": {
+    "message": "Compactar en"
+  },
+  "content_compact_place_here": {
+    "message": "Mismo lugar"
+  },
+  "content_compact_place_general": {
+    "message": "Chat general"
+  },
+  "content_bootstrap_transcript_not_attached": {
+    "message": "No se pudo adjuntar el chat anterior al nuevo ($1), así que no se envió nada. Vuelve a compactar desde el chat anterior."
+  },
   "content_compact_attempt_not_repeated": {
     "message": "$1. El intento persistente no se enviará dos veces."
   },

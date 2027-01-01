@@ -54,6 +54,7 @@ import { randomBytes } from 'node:crypto';
 import { isProModel, isPickerRow, isProviderSlug } from '../../shared/chat-models.js';
 import { MAX_COMPACT_FOCUS_CHARS } from '../../shared/handoff.js';
 import { continuationMarkerOf, isReasoningEffort, type Handoff, type ReasoningEffort, type SessionSummary } from '../../shared/session.js';
+import type { InputAttachment } from '../../shared/input.js';
 import { logInfo, logWarn } from '../logger.js';
 import {
   PRIME_ID,
@@ -70,6 +71,7 @@ import { clearGoalObjective, clearGoalSwitch, goalObjectiveFor, goalObjectiveSav
 import { writeDurableNow, writeDurableSnapshotSoon } from '../durable.js';
 import { handoffContinuationId, handoffMatchesContinuation, prepareHandoff, resumeBootstrapMatches } from './handoff.js';
 import { ensureHandoffRecorded, recordHandoff, recordNote, rebindConversation } from './recorder.js';
+import { TRANSCRIPT_HANDOFF_LEAD } from './handoff-prompt.js';
 import { endResumeClaim, noteResumeClaim, noteResumeDispatch, resetResumeGate } from './resume-gate.js';
 import {
   ensureCommittedResumeHandoff,
@@ -205,6 +207,15 @@ export function normalizeCompactionFocus(value: unknown): string | null {
   return trimmed ? trimmed.slice(0, MAX_COMPACT_FOCUS_CHARS) : null;
 }
 
+function storedTranscript(value: unknown): InputAttachment | null {
+  if (!value || typeof value !== 'object') return null;
+  const { id, name, size, mimeType } = value as Record<string, unknown>;
+  return typeof id === 'string' && UUID.test(id) && typeof name === 'string' && name.length > 0 && name.length <= 255 &&
+    typeof size === 'number' && Number.isSafeInteger(size) && size > 0 && typeof mimeType === 'string' && mimeType.length <= 120
+    ? { id, name, size, mimeType } : null;
+}
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 type RequestedModel = { providerModel?: string; model: string; reasoningEffort: ReasoningEffort | null };
 
 function requestedModel(value: unknown): RequestedModel | null {
@@ -274,6 +285,8 @@ interface Continuation {
   project: string | null;
   /** Optional one-off focus instruction supplied for this compaction (`/compact <focus>`). */
   focus: string | null;
+  /** Chat A exported as a file chat B's first message carries; null when A wrote the brief itself. */
+  transcript: InputAttachment | null;
   sourceSend: ContinuationSendCheckpoint;
   destinationSend: ContinuationDestinationCheckpoint;
   error: string | null;
@@ -310,6 +323,7 @@ interface ContinuationRecord {
   project?: string | null;
   /** Absent in records written before per-compaction focus existed. */
   focus?: string | null;
+  transcript?: InputAttachment | null;
   state: ContinuationState;
   summary: string;
   handoffId: string | null;
@@ -343,6 +357,7 @@ function durableRecord(entry: Continuation): ContinuationRecord {
     askedAt: entry.askedAt,
     project: entry.project,
     focus: entry.focus,
+    ...(entry.transcript ? { transcript: entry.transcript } : {}),
     state: entry.state,
     summary: entry.summary.slice(0, 512 * 1024),
     handoffId: entry.handoffId,
@@ -399,6 +414,7 @@ function publishRecord(entry: Continuation, record: ContinuationRecord): void {
   entry.to = record.to;
   entry.project = normalizeProjectId(record.project);
   entry.focus = normalizeCompactionFocus(record.focus);
+  entry.transcript = storedTranscript(record.transcript);
   entry.requestedModel = requestedModel(record.requestedModel);
   // Never let a durable read move the deadline backwards: a snapshot written before this field
   // existed reports nothing, and reading that as "last touched when it opened" would expire a
@@ -495,6 +511,7 @@ export interface ContinuationView {
   project: string | null;
   /** Optional one-off focus instruction for this compaction, or null. */
   focus: string | null;
+  transcript: InputAttachment | null;
   sourceSend: ContinuationSendCheckpoint;
   destinationSend: ContinuationDestinationCheckpoint;
 }
@@ -514,6 +531,7 @@ const view = (entry: Continuation): ContinuationView => ({
   askedAt: entry.askedAt,
   project: entry.project,
   focus: entry.focus,
+  transcript: entry.transcript,
   sourceSend: { ...entry.sourceSend },
   destinationSend: { ...entry.destinationSend }
 });
@@ -839,6 +857,7 @@ function makeContinuation(
     from: fromConversationId,
     project,
     focus,
+    transcript: null,
     openedAt: Date.now(),
     touchedAt: Date.now(),
     sourceProgress: 0,
@@ -1222,6 +1241,25 @@ export async function attachSummary(token: string, text: string, proof?: Recorde
   );
 }
 
+/**
+ * Stores chat A's exported transcript and the message that asks chat B for the brief. Nothing is
+ * sent to A, so this is refused once A's own handoff request may have been.
+ */
+export async function attachTranscript(
+  token: string, prompt: string, transcript: InputAttachment, project: string | null
+): Promise<Handoff | null> {
+  return capture(token, prompt, async (entry) =>
+    prepareHandoff({
+      sessionId: entry.sessionId,
+      text: prompt,
+      transcript: true,
+      continuationToken: entry.token,
+      sourceConversationId: entry.from,
+      sourceTurnId: entry.sourceTurnId
+    }), undefined, { transcript, project: normalizeProjectId(project) }
+  );
+}
+
 /** Leads a summary written in an earlier chat of the session, so the new chat checks what changed since. */
 export function earlierSummaryNote(createdAt: number): string {
   return `This summary was written in an earlier chat of this conversation (${new Date(createdAt).toISOString().slice(0, 16).replace('T', ' ')} UTC). ` +
@@ -1254,6 +1292,8 @@ async function usableSummary(sessionId: string, handoffId: string): Promise<{ sa
   if (!session?.conversationId || session.lastHandoffId !== handoffId) return null;
   const saved = await readHandoff(sessionId, handoffId).catch(() => null);
   if (!saved || saved.id !== handoffId) return null;
+  // That text asks for a brief from a file only its own continuation carries.
+  if (saved.text.startsWith(TRANSCRIPT_HANDOFF_LEAD)) return null;
   const source = saved.provenance?.sourceConversationId;
   const earlier = !!source && source !== session.conversationId;
   if (earlier && !session.chatIds.includes(source)) return null;
@@ -1310,7 +1350,8 @@ export async function reopenWithHandoffNow(sessionId: string, handoffId: string)
 async function capture(
   token: string,
   text: string,
-  produce: (entry: Continuation) => Promise<Handoff>, proof?: RecordedBriefProof
+  produce: (entry: Continuation) => Promise<Handoff>, proof?: RecordedBriefProof,
+  exported?: { transcript: InputAttachment; project: string | null }
 ): Promise<Handoff | null> {
   sweep();
   const entry = byToken.get(token);
@@ -1346,12 +1387,14 @@ async function capture(
     const handoff = await produce(entry);
     const accepted = await withCheckpointLock(token, async () => {
       if (!isOpen(entry) || entry.state !== 'awaiting-summary') return false;
+      if (exported && (!sendUnattempted(entry.sourceSend) || entry.askedAt !== null)) return false;
       const commit = async () => {
         if (!isOpen(entry) || entry.state !== 'awaiting-summary') return false;
         await transitionNow(entry, (current) => ({
           ...current,
           summary: handoff.text,
           handoffId: handoff.id,
+          ...(exported ? { ...exported, sourceSend: { state: 'sent' as const, messageId: null } } : {}),
           state: 'awaiting-chat',
           error: null
         }));
@@ -1925,6 +1968,7 @@ export async function restoreContinuations(snapshot: ContinuationSnapshot | null
       openedAt: raw.openedAt,
       project: normalizeProjectId(raw.project),
       focus: normalizeCompactionFocus(raw.focus),
+      transcript: storedTranscript(raw.transcript),
       // Older snapshots have no touch stamp; the open time is the honest floor for them.
       sourceProgress: Number.isSafeInteger(raw.sourceProgress) && raw.sourceProgress! >= 0 && raw.sourceProgress! <= 4_000_000 ? raw.sourceProgress! : 0,
       touchedAt: Number.isFinite(raw.touchedAt) && raw.touchedAt! >= raw.openedAt && raw.touchedAt! <= now ? Number(raw.touchedAt) : raw.openedAt,

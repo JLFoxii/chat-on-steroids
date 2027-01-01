@@ -119,6 +119,21 @@
   "content_compact_asking": {
     "message": "Запрос…"
   },
+  "content_compact_exporting": {
+    "message": "Экспорт…"
+  },
+  "content_compact_place": {
+    "message": "Сжать в"
+  },
+  "content_compact_place_here": {
+    "message": "То же место"
+  },
+  "content_compact_place_general": {
+    "message": "Обычный чат"
+  },
+  "content_bootstrap_transcript_not_attached": {
+    "message": "Не удалось прикрепить предыдущий чат к новому ($1), поэтому ничего не отправлено. Повторите сжатие в предыдущем чате."
+  },
   "content_compact_attempt_not_repeated": {
     "message": "$1. Надёжная попытка не будет отправлена дважды."
   },
