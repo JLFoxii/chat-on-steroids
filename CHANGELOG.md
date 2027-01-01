@@ -10,6 +10,7 @@ extension after updating the app**. If their bridge protocols are incompatible,
 the app refuses the extension and asks you to reload the matching copy.
 
 ## [Unreleased]
+- **Browser tools recover when a page changes.** Instead of refusing with `BROWSER_PAGE_STALE`, CoS looks at the page again and gives ChatGPT the current one to continue from. A click or script is never repeated by itself.
 - **Delegate to Codex from the gear.** Tick it to hand the next message, or every step of a Goal or Loop, to the Codex model and effort you pick, with full access to your computer. ChatGPT stays on Instant. A second switch has a temporary chat turn your message into a full mission first. Needs the `deleguer` plugin.
 - **Plugins can be mentioned together with Core.** The setting in General now adds Chat On Steroids Plugins to Core instead of replacing it, in Goal and Loop too.
 - **Goal, Loop and mission writing no longer fail in a temporary chat** when ChatGPT's model button shows Instant but still carries your saved effort.

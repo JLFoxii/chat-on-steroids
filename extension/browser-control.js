@@ -106,6 +106,8 @@ export function createBrowserControl(chrome, transport, protectedTab = () => fal
   }
   async function send(state, method, params = {}, sessionId, command) {
     alive(state,command);
+    if (command && (/^Input\.|^Page\.(navigate|reload|handleJavaScriptDialog)/.test(method) ||
+        method === 'Runtime.evaluate' && (command.tool === 'browser_evaluate' || command.args.action === 'select'))) command.dispatched = true;
     if (method === 'Input.dispatchMouseEvent' && params.__sessionId) {
       const {__sessionId,...inputParams} = params;sessionId = __sessionId;params = inputParams;
     }
@@ -336,8 +338,8 @@ export function createBrowserControl(chrome, transport, protectedTab = () => fal
         state.networkProtected = false;
       }
       if (!state.initialized) await initialize(state);
-      await page(state,'overlay');
-      const tab = await currentTab(state,command);
+      // A page still moving keeps this debugger; only the observation is repeated.
+      const tab = await settled(command,async () => { await page(state,'overlay'); return currentTab(state,command); });
       return { tabId:handle(tabId), pageId:state.pageId, url:tab.url, title:cut(tab.title,500), attached:true };
     } catch (cause) {
       if (!previous) {
@@ -706,7 +708,48 @@ export function createBrowserControl(chrome, transport, protectedTab = () => fal
       frameId: `document:${captured.documentId}`, inspectionOnly: true,
       message: 'DOM inspection only; no action refs were created. Attach an eligible tab for browser input.' } };
   }
+  /** The page moved under an observation. Errors thrown by page JavaScript count only for browser_action, whose page code is ours. */
+  const observationLost = (cause, command) => {
+    const message = String(cause?.message || cause);
+    return /^BROWSER_(PAGE_STALE|REF_STALE|NAVIGATING)\b/.test(message) ||
+      command.tool === 'browser_action' && /^BROWSER_JAVASCRIPT_ERROR: Error: BROWSER_REF_STALE\b/.test(message);
+  };
+  /** Repeats an observation, never an input, until the page stops moving. */
+  async function settled(command, observe) {
+    const deadline = Math.min(Date.now() + 5000,command.expiresAt - 1500);
+    for (;;) {
+      try { return await observe(); }
+      catch (cause) {
+        if (!observationLost(cause,command) || Date.now() + 200 >= deadline) throw cause;
+        await new Promise(resolve => setTimeout(resolve,200));
+      }
+    }
+  }
   async function execute(command) {
+    const {tool,args} = command;
+    if (['browser_snapshot','browser_screenshot'].includes(tool) || tool === 'browser_tabs' && args.action === 'attach') return settled(command,() => run(command));
+    try { return await run(command); }
+    catch (cause) {
+      if (!['browser_action','browser_navigate','browser_evaluate'].includes(tool) || !observationLost(cause,command)) throw cause;
+      // The model chose this input for a page that is gone. Hand it the current page instead of
+      // replaying: the same click or script could act on something else there.
+      const look = {...command,tool:'browser_snapshot',args:{tabId:args.tabId,mode:'auto',format:'text',maxNodes:300,maxChars:16000}};
+      let fresh;
+      try {
+        fresh = await settled(look,() => {
+          if (!owns(tabs.get(args.tabId),command)) throw cause;
+          return run(look);
+        });
+      } catch { throw cause; }
+      const dispatched = command.dispatched === true;
+      return {value:{accepted:false,dispatched,pageChanged:true,
+        message:dispatched
+          ? 'The page changed while this input was being sent, so part of it may have taken effect. Check the fresh snapshot below before repeating anything, then continue with its pageId and refs.'
+          : 'NOT RUN: the page had changed since your last observation, so nothing was sent. This is routine, not a lost connection. A fresh snapshot is below: continue now with its pageId and refs, and adapt the call to what the page shows.',
+        ...fresh.value}};
+    }
+  }
+  async function run(command) {
     if (command.epoch !== epoch || command.expiresAt <= Date.now()) error('BROWSER_EXPIRED: no operation dispatched.');
     const {tool,args} = command;
     const writes = ['browser_action','browser_navigate','browser_evaluate'].includes(tool) || tool === 'browser_tabs' && ['new','close'].includes(args.action);

@@ -174,7 +174,7 @@ try {
   const held=(await tool('browser_evaluate',{tabId,pageId:snap.pageId,expression:'heldFor'})).value.value;assert.ok(held>=140&&held<2000);
   const oldEditor=refFor(snap,'Nested editor');
   snap=await snapshot(tabId);
-  const oldKey=await broker.execute('browser_action',{tabId,pageId:snap.pageId,action:'key',ref:oldEditor,key:'A'},'session:fixture',null,async()=>true);assert.match(oldKey.error,/REF_STALE/);
+  const oldKey=await broker.execute('browser_action',{tabId,pageId:snap.pageId,action:'key',ref:oldEditor,key:'A'},'session:fixture',null,async()=>true);assert.equal(oldKey.value?.dispatched,false);assert.equal(oldKey.value.pageChanged,true);snap=oldKey.value;
   await tool('browser_action',{tabId,pageId:snap.pageId,action:'click',ref:refFor(snap,'Partial target')});
   assert.equal((await tool('browser_evaluate',{tabId,pageId:snap.pageId,expression:'partialClicked'})).value.value,true);
   await tool('browser_evaluate',{tabId,pageId:snap.pageId,expression:`(()=>{const r=document.querySelector('#partialTarget').getBoundingClientRect();Object.assign(document.querySelector('#clickBlocker').style,{left:(r.left+scrollX)+'px',top:(r.top+scrollY)+'px',width:r.width+'px',height:r.height+'px'});return true})()`});
@@ -249,9 +249,15 @@ try {
   await tool('browser_evaluate',{tabId,pageId:snap.pageId,expression:'(setTimeout(()=>alert("fixture dialog"),50),true)'});
   snap=await until(async()=>{const s=(await tool('browser_snapshot',{tabId,maxNodes:100,maxChars:8000})).value;return s.dialog?s:null;},'JavaScript dialog');
   await tool('browser_action',{tabId,pageId:snap.pageId,action:'dialog',accept:true});snap=await snapshot(tabId);report.checks.push('pending JavaScript dialog can be inspected and accepted without DOM deadlock');
+  const beforeMove=snap.pageId;
+  await tool('browser_evaluate',{tabId,pageId:beforeMove,expression:'(setTimeout(()=>{location.hash="compose"},50),true)'});await delay(300);
+  const moved=(await tool('browser_evaluate',{tabId,pageId:beforeMove,expression:'(window.ranOnChangedPage=true)'})).value;
+  assert.equal(moved.dispatched,false);assert.match(moved.text,/Increment counter/);
+  assert.equal((await tool('browser_evaluate',{tabId,pageId:moved.pageId,expression:'window.ranOnChangedPage===undefined'})).value.value,true);
+  snap=moved;report.checks.push('a single-page app change returns a usable fresh snapshot without running the script');
   const stalePage=snap.pageId,staleRef=refFor(snap,'Increment counter');
   await tool('browser_navigate',{tabId,pageId:snap.pageId,action:'url',url:base+'/other'});
-  const stale=await broker.execute('browser_action',{tabId,pageId:stalePage,action:'click',ref:staleRef},'session:fixture',null,async()=>true);assert.match(stale.error,/STALE/);report.checks.push('navigation revokes stale input');
+  const stale=await broker.execute('browser_action',{tabId,pageId:stalePage,action:'click',ref:staleRef},'session:fixture',null,async()=>true);assert.equal(stale.value?.dispatched,false);assert.doesNotMatch(stale.value.text,/Increment counter/);report.checks.push('navigation revokes stale input and returns the destination');
   const beforeNew=(await tool('browser_tabs',{action:'list'})).value;
   const created=await tool('browser_tabs',{action:'new',url:base+'/fixture'});assert.ok(created.value.tabId);
   assert.equal(created.value.created,true);assert.equal(created.value.attached,true);assert.equal(created.value.url,base+'/fixture');
